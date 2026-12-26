@@ -1,0 +1,20 @@
+---
+title: Topics
+layout: page
+permalink: /topics/
+description: All posts on Unn00n, grouped by topic.
+---
+{% for topic in site.data.topics %}
+{% assign topic_posts = site.categories[topic.name] %}
+{% if topic_posts %}
+<section class="topic" id="{{ topic.name | slugify }}">
+<h2>{{ topic.name }}</h2>
+<p>{{ topic.description }}</p>
+<ul class="post-list">
+{% for post in topic_posts %}
+{% include post-item.html post=post %}
+{% endfor %}
+</ul>
+</section>
+{% endif %}
+{% endfor %}

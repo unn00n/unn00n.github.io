@@ -1,183 +1,214 @@
 ---
-layout: post
-title: Set-up Fluent-Bit
-date: 2024-09-09 
-thumbnail: /assets/images/2024-09-09-fluent-bit-pipeline/hero.svg
-categories: [SOC Engineering, Setup, SIEM]
+title: Shipping and parsing logs into Elasticsearch with Fluent Bit
+description: Tail a log file, turn each line into structured fields with a regex parser and send the result to Elasticsearch 8 over TLS.
+date: 2024-09-09
+last_modified_at: 2026-12-26
+categories: [SOC Engineering]
+image: /assets/images/2024-09-09-fluent-bit-pipeline/data-pipeline.png
+images: /assets/images/2024-09-09-fluent-bit-pipeline
 ---
-![Data-Pipeline](/assets/images/2024-09-09-fluent-bit-pipeline/data-pipeline.png)
-#### **Introduction**
-***Fluent Bit***, a lightweight and high-performance logging and metrics processor. Let's break it down according to how Fluent Bit works:
 
-**1- Input:** This represents the data sources that Fluent Bit collects log or metric data from. It could be a file, a network input, or other sources such as syslog, systemd, etc.
+Fluent Bit is a lightweight log processor. It reads from many sources, reshapes the records and forwards them to one or more destinations. Here I use it to read a log file, split each line into fields and index the result in the Elasticsearch server from [my SIEM lab]({{ site.baseurl }}{% post_url 2024-09-08-elastic-stack %}).
 
-**2- Parser:** After receiving the input, Fluent Bit may use a parser to decode or extract structured information from the logs. For example, it could parse JSON, CSV, or other formats to interpret the log data.
+## How the pipeline works
 
-**3- Filter:** Once the log data is parsed, the filter step processes this data further. Filters allow modification, enrichment, or exclusion of log data. For instance, you could use filters to remove sensitive data, add tags, or match certain conditions before passing the logs forward.
+{% include figure.html src="data-pipeline.png" alt="Diagram of the Fluent Bit pipeline: input, parser, filter, buffer, routing and three outputs" w="797" h="268" %}
 
-**4- Buffer:** The buffer temporarily holds the filtered log data before it's routed to its final destination. Fluent Bit often uses buffering to handle backpressure or network issues, ensuring that data isn't lost if a destination is temporarily unavailable.
+| Stage | What it does |
+|---|---|
+| Input | Collects records from a file, syslog, systemd, the network and other sources |
+| Parser | Turns unstructured text into named fields |
+| Filter | Changes, enriches or drops records |
+| Buffer | Holds records so they aren't lost when a destination is slow or offline |
+| Routing | Matches each record's tag to one or more outputs |
+| Output | Delivers records, for example to Elasticsearch, Splunk or standard output |
 
-**5- Routing:** This component determines where the log data is sent. Fluent Bit supports multiple outputs (destinations), so routing can send the data to various services based on configurations, such as cloud storage, a logging system (like Elasticsearch, Splunk), or even multiple destinations simultaneously.
+## Install Fluent Bit
 
-**6- Output:** The data is finally forwarded to the configured output destinations. In the diagram, three outputs (Output 1, Output 2, Output 3) represent different logging systems or storage backends where Fluent Bit sends the logs after routing.
-#### **Getting Started with Fluent Bit**
-##### **Installing on Ubuntu**
-The official instructions here: [https://docs.fluentbit.io/manual/installation/linux/ubuntu](https://docs.fluentbit.io/manual/installation/linux/ubuntu)
-##### Add Server GPG key
-```
-curl https://packages.fluentbit.io/fluentbit.key | gpg --dearmor > /usr/share/keyrings/fluentbit-keyring.gpg
-```
-##### Set CODENAME
-To know the codename of the current installed ubuntu used `lsb_release -a`
+I used Ubuntu 24.04, codename `noble`, and Fluent Bit 3.1.7.
 
-![lsb_release-a](/assets/images/2024-09-09-fluent-bit-pipeline/lsb_release.png)
+```bash
+curl https://packages.fluentbit.io/fluentbit.key | sudo gpg --dearmor -o /usr/share/keyrings/fluentbit-keyring.gpg
 
-then export to CODENAME environment variable by: 
-```Bash
-export CODENAME="noble"
-```
-##### Update sources lists
-```
-deb [signed-by=/usr/share/keyrings/fluentbit-keyring.gpg] https://packages.fluentbit.io/ubuntu/${CODENAME} ${CODENAME} main
-```
+CODENAME=$(lsb_release -cs)
+echo "deb [signed-by=/usr/share/keyrings/fluentbit-keyring.gpg] https://packages.fluentbit.io/ubuntu/${CODENAME} ${CODENAME} main" | sudo tee /etc/apt/sources.list.d/fluent-bit.list
 
-##### Install Fluent-Bit
-
-```Bash
 sudo apt update
 sudo apt install fluent-bit
 ```
 
-#### **Configure Fluent Bit to Read from a Log File**
-From **Tail** documentation [https://docs.fluentbit.io/manual/pipeline/inputs/tail](https://docs.fluentbit.io/manual/pipeline/inputs/tail)
-the `tail` input plugin to read from a log file `/path/to/log.log` :
-```
-[INPUT] 
-Name tail # Use the tail plugin to read logs from a file 
+The configuration lives in `/etc/fluent-bit/`, and the binary in `/opt/fluent-bit/bin/`.
 
-Path /path/to/log.log # Path to the log file to be monitored 
+## Read a log file
 
-Tag my_tag # Tag to identify the log stream 
+My sample file, `/home/ali/log.log`, holds `sudo` events copied from `/var/log/auth.log`:
 
-Refresh_Interval 5 # Interval in seconds to check for new log lines 
+{% include figure.html src="log-log.png" alt="Log file with six sudo entries, each with a timestamp, host name, user, working directory and command" w="1902" h="173" %}
 
-Read_From_Head true # Read the file from the start
-```
+The `tail` input follows it. Add this to `fluent-bit.conf`:
 
-my `fluent-bit.conf` file:
-
-![input-tail](/assets/images/2024-09-09-fluent-bit-pipeline/input-tail.png)
-
-my `log.log` file:
-![log.log_file](/assets/images/2024-09-09-fluent-bit-pipeline/log-log.png)
-
-##### **Add a Filter or Parse Logs**
-###### **Define a Parser**
-First, define a parser in the `parsers.conf` file. For example, to parse the above log format, I created a custom parser as follows:
-
-![log.log_file](/assets/images/2024-09-09-fluent-bit-pipeline/parser.png)
-
----------------------------------------------------
-**Note:** I used some logs from /var/log/auth.log and created a regex for it:
-```
-( ?< Date>\d{4}-\d{2}-\d{2})( ?< Time>T\d{2}:\d{2}:\d{2}\W\d+\W\d{2}:\d{2}\s)( ?< Machine>\w+\W\w+\s)( ?< Method>\w+\S+\s\w+\S+)( ?< Status>\s\D+\w+)
-```
-I tested on [https://rubular.com/](https://rubular.com/)
-
----------------------------------------------------
-###### **Add the Filter**
-Next, add a filter to Fluent Bit’s main configuration (`fluent-bit.conf`) to apply the parser to the incoming logs:
-
-![parser](/assets/images/2024-09-09-fluent-bit-pipeline/add-filter.png)
-
-##### **Testing**
-**Run Fluent Bit:**
-    `./fluent-bit -c /etc/fluent-bit/fluent-bit.conf`
-    **Note:** Making sure the current working directory is `/opt/fluent-bit/bin/`
-    ![running_fluent-bit](/assets/images/2024-09-09-fluent-bit-pipeline/run-fluent-bit.png)
-#### **Send logs to ElasticSearch**
-##### **Configure Fluent Bit**
-- Checked [https://fluentbit.io/blog/2023/02/06/send-logs-to-elasticsearch-service-using-fluent-bit/](https://fluentbit.io/blog/2023/02/06/send-logs-to-elasticsearch-service-using-fluent-bit/)
-but it uses Cloud Authentication so I checked Fluent-Bit Docs [https://docs.fluentbit.io/manual/pipeline/outputs/elasticsearch](https://docs.fluentbit.io/manual/pipeline/outputs/elasticsearch) found out how to pass credentials by `http_user` and `http_passwd`] 
-
-my `fluent-bit.conf` File:
-```
-[SERVICE]
-	...
-[FILTER]
-    name parser
-    match test
-    key_name log
-    parser task
-
+```ini
 [INPUT]
-    name         tail
-    path         /home/ali/log.log
-    tag          test
-    refresh_interval 5
-    read_from_head true
+    name              tail
+    path              /home/ali/log.log
+    tag               test
+    refresh_interval  5
+    read_from_head    true
+```
+
+- `tag` labels the records, so filters and outputs can select them.
+- `refresh_interval` is how often, in seconds, Fluent Bit checks for new files that match the path.
+- `read_from_head` reads existing content, not only new lines.
+
+## Parse each line
+
+Without a parser, the whole line is stored in one field named `log`, and you can only search it as text. I added a regex parser to `parsers.conf`:
+
+```ini
+[PARSER]
+    Name    task
+    Format  regex
+    Regex   (?<Date>\d{4}-\d{2}-\d{2})(?<Time>T\d{2}:\d{2}:\d{2}\W\d+\W\d{2}:\d{2}\s)(?<Machine>\w+\W\w+\s)(?<Method>\w+\S+\s\w+\S+)(?<Status>\s\D+\w+)
+```
+
+Each named group becomes a field. [Rubular](https://rubular.com/) is useful for testing, because Fluent Bit uses Ruby-style regular expressions.
+
+Then apply the parser to the `log` field in `fluent-bit.conf`:
+
+```ini
+[FILTER]
+    name      parser
+    match     test
+    key_name  log
+    parser    task
+```
+
+### Test before sending anything
+
+Add a `stdout` output and run Fluent Bit in the foreground:
+
+```ini
 [OUTPUT]
-    Name  es
-    Match *
-    Host 127.0.0.1
-    HTTP_User elastic
-    HTTP_Passwd *dn=n7o+H-_3sxoz4HTI
-    Port 9200
-    Index my_fluent
-    tls on
-    tls.verify off
-    Suppress_Type_Name on    
-[OUTPUt]
-    name stdout
-    match *
+    name   stdout
+    match  *
 ```
-##### **Issues Faced**
-###### Issue 1: Fluent Bit TLS Configuration
 
-##### Problem:
-Fluent Bit failed to connect to Elasticsearch due to TLS verification issues. The error indicated that the connection could not be established because Fluent Bit was unable to verify the TLS certificate.
-##### Cause:
-In this setup, TLS was enabled by default, but Elasticsearch was using a self-signed certificate or was running on localhost without proper TLS configuration.
-##### Solution:
-Disable TLS verification by setting `tls.verify Off` in the Fluent Bit configuration, especially for testing or when using self-signed certificates:
-`tls On tls.verify Off`
-##### Issue 2:
-When Fluent Bit tried to send logs to Elasticsearch, it returned a `400 Bad Request` error with the message:
-`Action/metadata line [1] contains an unknown parameter [_type]`
-##### Cause:
-Elasticsearch 7.x and above no longer support the `_type` parameter, which was used in earlier versions for document types. Fluent Bit was trying to send logs with the deprecated `_type` field.
-##### Solution:
-The `Suppress_Type_Name On` parameter ensures that no `_type` is sent to Elasticsearch.
-##### **Run Fluent Bit**
-Start Fluent Bit using the following command and specify the configuration file:
-`./fluent-bit -c /etc/fluent-bit/fluent-bit.conf`
-![running_fluent-bit](/assets/images/2024-09-09-fluent-bit-pipeline/run-fluent-bit.png)
-**Note:** this used for testing configuration to run automatically:
 ```bash
-sudo systemctl enable fluent-bit
-sudo systemctl start fluent-bit
+/opt/fluent-bit/bin/fluent-bit -c /etc/fluent-bit/fluent-bit.conf
 ```
-##### **Check Elasticsearch for the Logs**
 
-To ensure that logs are successfully being sent to Elasticsearch, I checked for the presence of the index that Fluent Bit created (`my_fluent` in this example).
-###### Option 1: Using Kibana
-1. Opened **Kibana** in the browser ([http://localhost:5601]).
-2. Navigated to **Stack Management** → **Index Management**.
-   ![Stack_Management](/assets/images/2024-09-09-fluent-bit-pipeline/stack-management.png)
-3. Selected `my_fluent` index. ![Index_Management](/assets/images/2024-09-09-fluent-bit-pipeline/index-management.png)
-4. Used **Discover index** button to view and search the logs under the `my_fluent` index.
-   ![my_fluent-index](/assets/images/2024-09-09-fluent-bit-pipeline/my_fluent-index.png)
-5. Create a Data View and add `my_fluent` index to it.
-   ![my_fluent-index](/assets/images/2024-09-09-fluent-bit-pipeline/dataview.png)
-   ![my_fluent-index](/assets/images/2024-09-09-fluent-bit-pipeline/dataview1.png)
-   ![my_fluent-index](/assets/images/2024-09-09-fluent-bit-pipeline/dataview2.png)
+{% include figure.html src="run-fluent-bit.png" alt="Fluent Bit output where the first record has parsed fields and the other five still contain a raw log field" caption="Only the first of six records was parsed." w="1906" h="787" %}
 
-###### **Option 2: Using Curl Command**
+The output shows a flaw in my regex. The first record has separate fields, but the other five still hold the raw line. In those lines, several spaces follow `sudo:`, and my pattern allows exactly one.
 
-Alternatively, we can verify the index and its documents using a simple `curl` request:
+This version accepts any amount of whitespace and also captures the user, path and command:
 
+```ini
+[PARSER]
+    Name    sudo_event
+    Format  regex
+    Regex   ^(?<Date>\d{4}-\d{2}-\d{2})T(?<Time>\S+)\s+(?<Machine>\S+)\s+(?<Process>[^:\s]+):\s+(?<User>\S+)\s+:\s+TTY=(?<TTY>\S+)\s+;\s+PWD=(?<Path>\S+)\s+;\s+USER=(?<RunAs>\S+)\s+;\s+COMMAND=(?<Command>.*)$
 ```
-curl -XGET "https://10.0.2.15:9200/my_fluent/_search?pretty" -u "elastic:my_auto-generated_password" -k
+
+To use it, set `parser sudo_event` in the filter. Records that fail to parse are passed on unchanged with no error, so check for a leftover `log` field whenever you change a pattern.
+
+## Send the logs to Elasticsearch
+
+Replace the `stdout` output, or keep both while testing:
+
+```ini
+[OUTPUT]
+    Name                es
+    Match               *
+    Host                127.0.0.1
+    Port                9200
+    Index               my_fluent
+    HTTP_User           elastic
+    HTTP_Passwd         ${ES_PASSWORD}
+    tls                 On
+    tls.verify          Off
+    Suppress_Type_Name  On
 ```
-![Curl-Option](/assets/images/2024-09-09-fluent-bit-pipeline/curl-option.png)
-By following these steps, we made it, installed Fluent-Bit and cofigured it with Elasticsearch.
+
+`${ES_PASSWORD}` is read from the environment, which keeps the password out of the file:
+
+```bash
+read -rs ES_PASSWORD && export ES_PASSWORD
+/opt/fluent-bit/bin/fluent-bit -c /etc/fluent-bit/fluent-bit.conf
+```
+
+> **Use a limited account.** `elastic` is a superuser and is only suitable for a lab. For a lasting setup, create a user that can write to this index and nothing else.
+{: .warning}
+
+## Two errors I ran into
+
+### The TLS connection fails
+
+Elasticsearch 8 enables HTTPS with a certificate signed by its own CA, which Fluent Bit doesn't trust. In the lab I set `tls.verify Off`. That keeps the traffic encrypted, but Fluent Bit no longer checks who it is talking to.
+
+The better fix is to trust the CA. Copy it somewhere Fluent Bit can read:
+
+```bash
+sudo install -m 644 /etc/elasticsearch/certs/http_ca.crt /etc/fluent-bit/es_ca.crt
+```
+
+Then change the output:
+
+```ini
+    tls.verify          On
+    tls.ca_file         /etc/fluent-bit/es_ca.crt
+```
+
+### Elasticsearch returns 400 Bad Request
+
+```text
+Action/metadata line [1] contains an unknown parameter [_type]
+```
+
+Elasticsearch 8 removed mapping types, but Fluent Bit still sends a `_type` value by default. `Suppress_Type_Name On` removes it.
+
+## Check the result in Kibana
+
+Open **Stack Management > Index Management**. The new `my_fluent` index should be listed.
+
+{% include figure.html src="stack-management.png" alt="Index Management in Kibana listing the my_fluent index with 12 documents" w="1918" h="753" %}
+
+To search it, open **Discover** and create a data view with an index pattern such as `my*`.
+
+{% include figure.html src="dataview1.png" alt="Create data view form with the index pattern my* matching the my_fluent index" w="1436" h="711" %}
+
+{% include figure.html src="dataview2.png" alt="Discover showing documents from my_fluent with fields for date, machine, method, path, status and time" caption="Parsed fields can now be filtered and used in charts." w="1918" h="707" %}
+
+You can also query the index directly:
+
+```bash
+curl -k -u elastic "https://10.0.2.15:9200/my_fluent/_search?pretty"
+```
+
+{% include figure.html src="curl-option.png" alt="JSON search results from the my_fluent index showing a document with parsed fields" w="1407" h="727" %}
+
+## Run it as a service
+
+When the configuration works, let systemd manage it. The service doesn't see variables from your shell, so put the password in a file only root can read, `/etc/fluent-bit/fluent-bit.env`:
+
+```text
+ES_PASSWORD=<your-password>
+```
+
+Run `sudo systemctl edit fluent-bit` and point the service at the file:
+
+```ini
+[Service]
+EnvironmentFile=/etc/fluent-bit/fluent-bit.env
+```
+
+```bash
+sudo chmod 600 /etc/fluent-bit/fluent-bit.env
+sudo systemctl enable --now fluent-bit
+```
+
+This index grows without limit. I cover how to control its size in [A size-based retention policy for Elasticsearch]({{ site.baseurl }}{% post_url 2024-09-23-custom-retention-policy %}).
+
+## References
+
+- [Tail input](https://docs.fluentbit.io/manual/pipeline/inputs/tail), [parser filter](https://docs.fluentbit.io/manual/pipeline/filters/parser) and [Elasticsearch output](https://docs.fluentbit.io/manual/pipeline/outputs/elasticsearch), Fluent Bit documentation

@@ -1,23 +1,15 @@
-name: unn00n
-dp: https://avatars.githubusercontent.com/u/109317717?v=4
-description: "
-  <p>
-    Welcome to my cyber security blog! 👋
-  </p>
-  <br/>
-  <p>
-    <a href='/about/' target='_blank'>$whoami</a>
-  </P>
-"
+name: Ali ElRhyashi
+handle: unn00n
+avatar: https://avatars.githubusercontent.com/u/109317717?v=4
 email: aly.elrhyashi@gmail.com
 contact:
-  - title: linkedin
-    url: https://www.linkedin.com/in/ali-elrhyashi
-  - title: medium
-    url: https://medium.com/@unn00n
-  - title: github
+  - title: GitHub
     url: https://github.com/unn00n
-  - title: twitter
+  - title: LinkedIn
+    url: https://www.linkedin.com/in/ali-elrhyashi
+  - title: Medium
+    url: https://medium.com/@unn00n
+  - title: Twitter
     url: https://twitter.com/unn0x0n
-  - title: email
+  - title: Email
     url: mailto:aly.elrhyashi@gmail.com

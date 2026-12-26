@@ -1,121 +1,72 @@
 ---
-layout: post
-title: WE INNOVATE Bootcamp Learnings Summary
-date: 2024-09-12 
-thumbnail: /assets/images/2024-09-12-we-innovate-bootcamp/thumb.png
-categories: [Bootcamp, Cybersecurity]
+title: What I learned at the WE INNOVATE cybersecurity bootcamp
+description: Five weeks of SOC operations, SOC engineering, incident response and security testing, and the projects that came out of it.
+date: 2024-09-12
+last_modified_at: 2026-12-26
+categories: [Training]
+image: /assets/images/2024-09-12-we-innovate-bootcamp/thumb.png
+images: /assets/images/2024-09-12-we-innovate-bootcamp
 ---
 
-##### **Overview**
-The **WE INNOVATE Bootcamp** was an intensive 5-week program focused on equipping students with a robust skill set in the fast-evolving field of cybersecurity. The program featured hands-on learning and collaborative projects, giving participants practical experience across multiple cybersecurity domains. Below is a detailed walkthrough of my journey and key contributions during the bootcamp.
+In summer 2024 I completed the WE INNOVATE Cyber Security Bootcamp, a five-week programme that mixed teaching with team projects. It covered both sides of a SOC: analysing alerts, and building the systems that produce them. This is a summary of what we covered and what I built.
 
- 
+{% include figure.html src="thumb.png" alt="WE Innovate Cyber Security Bootcamp, summer 2024, with the logos of WE, EG-CERT, NTRA, ITI and ZeroSploit" w="1918" h="1077" %}
 
-##### **Introduction to Cybersecurity**
-The bootcamp began with a solid foundation in cybersecurity principles, covering essential topics such as **network security**, **Linux systems**, and **Active Directory management**. These fundamental skills provided the necessary context for understanding how to secure enterprise environments from cyber threats.
+## Foundations
 
- 
+**Linux.** We worked through system administration basics and the Bandit challenges from OverTheWire, which build command-line skills through small puzzles.
 
-##### **Linux Systems**
-I enhanced my Linux skills through practical tasks like using the `man` command to navigate system documentation and tackling the **Bandit challenges**, which tested my ability to operate efficiently within a Linux environment. These challenges reinforced critical problem-solving abilities and provided a strong understanding of system administration—a cornerstone for cybersecurity professionals.
+**Active Directory.** We covered the parts that matter most for defence: Windows Event Forwarding for collecting logs centrally, the SYSVOL share that distributes policies and logon scripts, and Rights Management Services for controlling access to documents.
 
- 
+**Networking.** I configured Snort 3 as an intrusion detection system and wrote rules for it. We also looked at unified threat management, which combines several network defences in one product.
 
-##### **Active Directory (AD)**
-Exploring **Active Directory** (AD) was a key part of my learning. I gained insights into critical AD components like:
-- **Windows Event Forwarder (WEF)** for collecting and forwarding event logs.
-- **Rights Management Services (RMS)**, which controls access to digital information.
-- **Sysvol**, the shared directory used to store login scripts and policies.
-This knowledge was essential for managing user permissions and access controls within large enterprise networks.
+## SOC analysis
 
- 
+We used IBM QRadar and Elastic Stack to monitor events and investigate alerts. In QRadar, I learned to:
 
-##### **Network Security and Intrusion Detection**
-I dove into various network security concepts, including configuring **Snort v3** as an Intrusion Detection System (IDS). Through hands-on projects, I created Snort rules to detect security threats in real-time. Additionally, I explored **Unified Threat Management (UTM)** systems, which offer a comprehensive defense against diverse cyber threats by consolidating multiple security features into one solution.
+- Write detection rules, for example for repeated failed logins.
+- Query events and flows with the Ariel Query Language (AQL).
+- Extract fields from raw logs with regular expressions.
+- Enrich logs with extra context to make alerts more accurate.
 
- 
+We also studied how QRadar works inside: the Flow Collector gathers network traffic, the Custom Rules Engine tests events against rules, and the Magistrate creates and stores offenses.
 
-##### **Security Operations Center (SOC) Analysis**
-We covered **SOC analysis**, where I learned to detect and analyze incidents efficiently within a Security Operations Center. Using tools like **IBM QRadar** and **Elastic Stack**, I gained experience in real-time monitoring, threat detection, and incident response, which are central to maintaining cybersecurity within an organization.
+## SOC engineering
 
- 
+The engineering track covered building the platform. I deployed Elasticsearch and Kibana both directly on a server and in Docker, and used Logstash and Fluent Bit to forward and transform logs.
 
-##### **SOC Engineering**
-On the engineering side, I gained hands-on experience building and optimizing SOC infrastructure. I worked with security technologies such as the **Elastic Stack** (Elasticsearch, Kibana, Logstash, and Fluent Bit) and Docker to deploy scalable solutions for log analysis and threat detection.
+We used a model that divides SOC engineering into three roles:
 
- 
+1. **Platform engineering** builds and maintains the infrastructure.
+2. **Detection engineering** creates and tunes the detections.
+3. **SOC operations engineering** manages alerts and incidents.
 
-##### **Incident Response and Reporting**
-Incident response was a significant focus of the bootcamp. I participated in two team-led incident reports, one involving a ransomware attack modeled on **LockBit 3.0**, and another concerning a stolen laptop. These exercises helped me understand the entire incident response process, from **detection** to **containment** and **resolution**, with a focus on distinguishing between short-term and long-term containment strategies.
+I found this helpful for understanding which problems belong to whom.
 
-Additionally, I learned to write comprehensive **Incident Response reports**—a crucial skill for documenting and responding to cyber threats.
+## Incident response
 
- 
+My team wrote two incident reports: one on a ransomware attack modelled on LockBit 3.0, and one on a stolen laptop. Working through a case from detection to resolution made one distinction very clear. Short-term containment stops the damage now, and long-term containment keeps the business running while you fix the cause.
 
-##### **SIEM Systems and Data Correlation**
-Working with **SIEM** (Security Information and Event Management) systems like **IBM QRadar** was another key aspect of the bootcamp. I learned to:
-- Configure **SIEM detection rules** to identify suspicious activities such as repeated failed login attempts.
-- Apply **data enrichment** techniques to logs, improving the accuracy of threat detection and incident response.
-- Use **Ariel Query Language (AQL)** to query time-series datasets, an essential skill in investigating cyber incidents.
+## Offensive security
 
-I also explored QRadar’s core components, such as the **Custom Rules Engine (CRE)** for managing detection logic, the **Flow Collector** for analyzing network traffic, and the **Magistrate**, which generates and stores offenses in a PostgreSQL database.
+Defenders need to know what they are looking for, so we also covered attack techniques:
 
- 
+- **Shells.** Reverse shells are often preferred to bind shells because many firewalls block incoming connections but allow outgoing ones.
+- **Web.** We exploited cross-site scripting, then used a Content Security Policy to limit its impact.
+- **Networks.** We used CrackMapExec to find weaknesses in a Windows network.
+- **Phishing.** We traced redirects and POST requests to see where stolen credentials were sent.
 
-##### **Reverse Shells vs. Bind Shells**
-As part of my exploration of penetration testing, I learned about **reverse shells**, which are often preferred over **bind shells** because they can bypass firewall restrictions, enhancing stealth during testing.
+## Projects
 
- 
+Several projects from the bootcamp became posts on this site:
 
-##### **Web Security and Cross-Site Scripting (XSS)**
-I gained hands-on experience with **Cross-Site Scripting (XSS)** vulnerabilities and learned about mitigation techniques such as **Content Security Policies (CSP)** to prevent the execution of malicious scripts in browsers. This knowledge was crucial for understanding web application security and defending against client-side attacks.
+- [Three Snort rules, tested]({{ site.baseurl }}{% post_url 2024-08-22-snort-rules %})
+- [Building a SIEM lab with Elastic]({{ site.baseurl }}{% post_url 2024-09-08-elastic-stack %})
+- [Shipping logs with Fluent Bit]({{ site.baseurl }}{% post_url 2024-09-09-fluent-bit-pipeline %})
+- [Automating IP reputation checks with Tines]({{ site.baseurl }}{% post_url 2024-09-10-a-bite-of-SOAR-with-tines %})
 
- 
+The final week covered freelancing, presenting and business modelling.
 
-##### **Network Penetration Testing and Phishing Detection**
-Using tools like **CrackMapExec**, I explored network penetration testing to identify vulnerabilities within enterprise networks. I also honed my skills in detecting phishing attacks by analyzing HTTP **POST methods** and redirected URLs, which are common indicators of credential compromise.
+## What stayed with me
 
- 
-
-##### **Regular Expressions (Regex)**
-I developed my ability to use **regular expressions (regex)** for pattern matching in security applications, especially when parsing raw logs in tools like **QRadar**. This skill was instrumental in efficiently extracting and analyzing data from various logs during security investigations.
-
- 
-
-##### **Elastic Stack and Docker**
-I took a hands-on approach to deploying and configuring the **Elastic Stack** both on **Docker** and on standalone environments. I worked with:
-- **Elasticsearch** for indexing and searching logs.
-- **Kibana** for visualizing and analyzing data.
-- **Logstash** and **Fluent Bit** for forwarding and transforming logs.
-These tools were crucial for building a robust security monitoring system that could scale effectively.
-
- 
-
-##### **SOC Pyramid and Engineering**
-We explored the **SOC Pyramid**, which categorizes roles into:
-1. **Platform Engineering** for building and maintaining infrastructure.
-2. **Detection Engineering** for creating detection mechanisms.
-3. **SOC Operation Engineering** for managing incidents and alerts.
-
-This hierarchical model helped me understand the technical and operational side of a SOC, as well as the roles required to keep an organization secure.
-
- 
-
-##### **Collaboration and Teamwork**
-Collaboration was a critical part of the bootcamp. I actively contributed to group projects, helping my peers troubleshoot technical issues and complete tasks. This collaborative spirit not only enhanced my learning but also strengthened my network within the cybersecurity community.
-
- 
-
-##### **Hands-on Projects and Freelancing**
-Throughout the bootcamp, we completed several practical projects, including:
-- Configuring **Snort** as an IDS.
-- Installing and setting up **Elastic** and **Kibana** for log monitoring.
-- Detecting and analyzing multiple cyberattacks in simulated scenarios.
-- Automating SOC processes using **Tines** to increase efficiency.
-
-In the final week, we also covered topics like **freelancing**, **presentation skills**, and **business modeling** to round out our technical and professional development.
-
- 
-
-The **WE INNOVATE Bootcamp** provided an invaluable learning experience, helping me develop a strong foundation in cybersecurity, and offered numerous opportunities to apply my knowledge in real-world scenarios.
-
+The most valuable part was seeing the whole chain. A detection rule depends on a well-parsed log, which depends on a working pipeline, and an alert only matters if someone can act on it. The bootcamp gave me a chance to work on every link, much of it alongside teammates who were solving the same problems.

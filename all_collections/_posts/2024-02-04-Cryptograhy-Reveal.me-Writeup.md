@@ -1,71 +1,90 @@
 ---
-layout: post
-title: C{A}TF V 2.0 - Cryptograhy - Reveal.me Writeup
-date: 2024-02-04 
-thumbnail: /assets/images/threejavafiles.png
-categories: [Writeups, CTF]
+title: "Reveal.me: decrypting a stored password from Android source code"
+description: A 300-point cryptography challenge from C{A}TF v2.0. A hardcoded AES key and an all-zero IV are enough to recover the password.
+date: 2024-02-04
+last_modified_at: 2026-12-26
+categories: [CTF Writeups]
+image: /assets/images/reveal-me.png
+images: /assets/images
 ---
-![reveal-me.png](/assets/images/reveal-me.png)
 
-the attached zip file contains three files:
+Reveal.me was a 300-point cryptography challenge in C{A}TF v2.0. It provides one encrypted password and some Java source from an Android app. The goal is to use the source to decrypt the password.
 
-![threejavafiles](/assets/images/threejavafiles.png)
+{% include figure.html src="reveal-me.png" alt="Challenge card for Reveal.me, worth 300 points, giving one encrypted password in Base64 and a download named Reveal.zip" caption="The challenge description, including the encrypted password." w="484" h="580" %}
 
-At first glance we think it’s very complicated, three files!, written in java! and maybe you haven’t used java before and maybe you have no knowledge how Android application build, but easy on yourself it is not that big deal!
+## What the archive contains
 
-We just need to analyze the code and try to figure out each class job.
+`Reveal.zip` holds three Java files: `CryptoClass.java`, `DoLogin.java` and `LoginActivity.java`.
 
-<aside>
-💡 Remember! You can use your research skill to learn about Android application development and Java syntax.
+{% include figure.html src="threejavafiles.png" alt="Three Java files: CryptoClass.java, DoLogin.java and LoginActivity.java" w="382" h="112" %}
 
-</aside>
+You don't need Android development experience for this. The question to answer is narrow: where does the app read the stored password, and what does it do to it?
 
-First I opened **LoginActivity.java** I tried to figure out any related thing, scrolled up and down, read classes until I found something that can help me 
+## Follow the password
+
+`LoginActivity.java` has a `fillData()` method that loads saved credentials and fills in the login form. These are the lines that matter:
 
 ```java
-protected void fillData() throws UnsupportedEncodingException, InvalidKeyException, NoSuchAlgorithmException, NoSuchPaddingException, InvalidAlgorithmParameterException, IllegalBlockSizeException, BadPaddingException {
-        SharedPreferences settings = getSharedPreferences("mySharedPreferences", 0);
-        String username = settings.getString("EncryptedUsername", null);
-        String password = settings.getString("superSecurePassword", null);
-        if (username != null && password != null) {
-            byte[] usernameBase64Byte = Base64.decode(username, 0);
-            try {
-                this.usernameBase64ByteString = new String(usernameBase64Byte, "UTF-8");
-            } catch (UnsupportedEncodingException e) {
-                e.printStackTrace();
-            }
-            this.Username_Text = (EditText) findViewById(R.id.loginscreen_username);
-            this.Password_Text = (EditText) findViewById(R.id.loginscreen_password);
-            this.Username_Text.setText(this.usernameBase64ByteString);
-            CryptoClass crypt = new CryptoClass();
-            **String decryptedPassword = crypt.aesDeccryptedString(password);**
-            this.Password_Text.setText(decryptedPassword);
-        } else if (username == null || password == null) {
-            Toast.makeText(this, "No stored credentials found!!", 1).show();
-        } else {
-            Toast.makeText(this, "No stored credentials found!!", 1).show();
-        }
-    }
+SharedPreferences settings = getSharedPreferences("mySharedPreferences", 0);
+String username = settings.getString("EncryptedUsername", null);
+String password = settings.getString("superSecurePassword", null);
+
+// ...
+
+CryptoClass crypt = new CryptoClass();
+String decryptedPassword = crypt.aesDeccryptedString(password);
+this.Password_Text.setText(decryptedPassword);
 ```
 
-![LoginActivity.java.png](/assets/images/loginactivity.png)
+The username is only Base64-encoded. The password goes through `aesDeccryptedString()`, so the cipher is AES and the implementation is in `CryptoClass`.
 
-I found the Encryption Type is **AES.**
+{% include figure.html src="loginactivity.png" alt="The fillData method in LoginActivity.java with the call to aesDeccryptedString highlighted" caption="The call that leads to the decryption routine." w="1790" h="429" %}
 
-I opened **CryptoClass.java,** I found a key and its type is string
+## Find the key
 
-![CryptoClass.java.png](/assets/images/cryptoclass.png)
+`CryptoClass.java` declares both secrets as constants:
 
+{% include figure.html src="cryptoclass.png" alt="CryptoClass.java declaring a String key and a 16-byte ivBytes array of zeros" caption="The key and the initialisation vector are hardcoded." w="613" h="153" %}
 
-So What I know now is the Encryption type, the key and I have an encrypted password.
+That gives every parameter needed:
 
-Next, I opened an online AES Decryption tool such as [https://anycript.com/](https://anycript.com/) then filled the fields with the provided encrypted password.
+| Parameter | Value |
+|---|---|
+| Key | `This is the super secret key 123` |
+| Key length | 32 bytes, so AES-256 |
+| IV | 16 zero bytes |
+| Mode | CBC |
+| Ciphertext | `YahuxeTUdYJYP/Q82H5did/10r3EYPe+8yP/Yoti6Ek=` |
 
-![anycrypt.png](/assets/images/anycrypt.png)
+## Decrypt it
 
-And Whoa! it’s the flag.
+During the competition I used the online tool [AnyCript](https://anycript.com/).
 
-<aside>
-💡 This is the easy way we didn’t write any code or needed a full Java environment.
+{% include figure.html src="anycrypt.png" alt="AnyCript showing the ciphertext, the key and the decrypted flag" caption="Decrypting the password in AnyCript." w="1222" h="890" %}
 
-</aside>
+The same result takes a few lines of Python with the `cryptography` package, and keeps the data on your machine:
+
+```python
+from base64 import b64decode
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+key = b"This is the super secret key 123"
+data = b64decode("YahuxeTUdYJYP/Q82H5did/10r3EYPe+8yP/Yoti6Ek=")
+
+decryptor = Cipher(algorithms.AES(key), modes.CBC(bytes(16))).decryptor()
+plain = decryptor.update(data) + decryptor.finalize()
+print(plain[:-plain[-1]].decode())  # strip the PKCS#7 padding
+```
+
+```text
+CATF{Your_leader_cong_you}
+```
+
+The mode matters. With ECB, the first 16 bytes still decrypt correctly because the IV is all zeros, but the second block comes out as garbage. If you get half a flag, check the mode.
+
+## Why the app is vulnerable
+
+- **The key ships with the app.** Anyone who decompiles the APK can read it, so the encryption adds no real protection.
+- **The IV never changes.** With a fixed key and IV, equal passwords always produce equal ciphertext.
+
+On Android, the key should be generated and held in the Android Keystore, with a fresh random IV for each encryption.

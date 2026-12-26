@@ -1,32 +1,19 @@
-<!DOCTYPE html>
-<html lang="en">
-  {% include head.html %}
-  <body>
-    
-    <main>
-      {% include header.html %} {% include bio.html %}
-      <section class="articles">
-        {% for post in site.posts %}
-        <article class="article">
-          {% if post.thumbnail %}
-          <img src="{{ post.thumbnail }}" alt="Thumbnail for {{ post.title }}" class="article-thumbnail">
-          {% endif %}
-          <h2 class="article-title">
-            <a href="{{site.baseurl}}{{post.url}}"> {{post.title}} </a>
-          </h2>
-          <small class="date">{{post.date | date_to_string}}</small>
-          <div class="categories">
-            {% for c in post.categories %}
-            <a href="#!" data-base-url="{{site.baseurl}}" class="category">{{c}}</a>
-            {% endfor %}
-          </div>
-        </article>
-        {% endfor %}
-      </section>
-      {% include footer.html %}
-    </main>
-    {% include category-modal.html%}
-    <script data-goatcounter="https://unn00n.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
-  </body>
-</html>
+---
+layout: default
+---
+<section class="intro">
+  <h1>{{ site.tagline }}</h1>
+  {{ content }}
+</section>
+
+{% assign years = site.posts | group_by_exp: "post", "post.date | date: '%Y'" %}
+{% for year in years %}
+<section class="year">
+  <h2>{{ year.name }}</h2>
+  <ul class="post-list">
+    {% for post in year.items %}
+    {% include post-item.html post=post %}
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}

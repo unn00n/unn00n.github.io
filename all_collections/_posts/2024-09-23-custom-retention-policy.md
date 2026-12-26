@@ -1,286 +1,255 @@
 ---
-layout: post
-title: Custom Retention Policy Using Elastisearch API
-date: 2024-09-23 
-thumbnail: /assets/images/2024-09-23-custom-retention-policy/thumb.png
-categories: [Tines Story Development, SOC Engineering, Setup, SIEM, Elastic]
+title: A size-based retention policy for Elasticsearch, with Tines and Python
+description: Check an index's size, notify the team and delete old documents when it passes a limit. Built once as a Tines story and once as a script.
+date: 2024-09-23
+last_modified_at: 2026-12-26
+categories: [SOC Engineering, Automation]
+image: /assets/images/2024-09-23-custom-retention-policy/thumb.png
+images: /assets/images/2024-09-23-custom-retention-policy
 ---
-#### Overview
-In this tutorial, we will cover how to create a custom retention policy using the Elasticsearch API. This
-will be useful for SOC engineers who want to manage their data retention in a more flexible way.
-#### Prerequisites
-##### **Index Selection:**
-Let's assume the index for this task is called `my_fluent`.
-![img1](/assets/images/2024-09-23-custom-retention-policy/1.png)
-###### **Use Tines Story Development**
-Here’s how to complete the task using **Tines**:
-- **Create a Story in Tines**
-- **Actions in Tines:**
-	1. **Fetch Index Size (HTTP Request Action)**
-	2. **Threshold Check (Trigger Action)**
-	3. **Send Email (Email Action)**
-	4. **Delete Old Logs (HTTP Request Action)**
 
-Here is a diagram of the required workflow:
-![img1](/assets/images/2024-09-23-custom-retention-policy/2.png)
+Log indices grow until something stops them. This post builds a simple retention policy: when an index passes a size limit, delete the documents older than seven days, and email the team before and after. I built it twice, first in Tines and then in Python.
 
----
-##### **Action 1: Fetch Index Size**
-Create an HTTP Request Action in Tines to get the index size from Elasticsearch using the `_stats` API.
-**Reference**: [Elasticsearch: Indices Stats API](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-stats.html)
+> **Consider the built-in option first.** Elasticsearch has [index lifecycle management](https://www.elastic.co/guide/en/elasticsearch/reference/8.15/index-lifecycle-management.html) (ILM), which rolls over and deletes whole indices by age or size. It is more efficient and needs no extra code. A custom policy makes sense when you need something ILM doesn't do, such as removing only some documents from an index or requiring a notification.
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/3.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/4.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/5.png)
+## The policy
 
-##### **Action 2: Threshold Check**
-Use a **Trigger Action** in Tines to compare the fetched size of the index to the threshold (e.g., 1 MB).
+{% include figure.html src="2.png" alt="Flowchart: fetch the index size and check the threshold. If it is under, send a report. If it is over, send a pre-deletion email, delete old logs and send a post-deletion email" w="965" h="1572" %}
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/6.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/7.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/8.png)
+The example index is `my_fluent`, created in [my Fluent Bit post]({{ site.baseurl }}{% post_url 2024-09-09-fluent-bit-pipeline %}). At this point it held 149,120 documents and used 3.9 MB.
 
-If the threshold is exceeded, proceed to delete logs or take further action.
+{% include figure.html src="1.png" alt="Index Management listing my_fluent with 149,120 documents and a size of 3.9 MB" w="1657" h="515" %}
 
-##### **Action 3: Send Email**
-Create an **Email Action** in Tines to send an email report with the details of the index, size, and timestamp.
+## Option 1: Tines
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/9.png)
+### Fetch the index size
 
-You can open html editor and viewer by click the highlighted icon:
-![img1](/assets/images/2024-09-23-custom-retention-policy/10.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/11.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/12.png)
+An **HTTP Request** action calls the [index stats API](https://www.elastic.co/guide/en/elasticsearch/reference/8.15/indices-stats.html):
 
-**The results:**
-![img1](/assets/images/2024-09-23-custom-retention-policy/13.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/14.png)
+```json
+{
+  "url": "https://<your-elasticsearch-host>/my_fluent/_stats/store",
+  "content_type": "application_json",
+  "method": "get",
+  "basic_auth": ["<username>", "<<CREDENTIAL.elastic_password>>"]
+}
+```
 
-##### **Action 4: Delete Old Logs**
-If the index size exceeds the threshold, you can use another **HTTP Request Action** in Tines to delete logs that are older than a certain number of days using the Elasticsearch `Delete By Query API`.
-**Reference**: [Elasticsearch: Delete By Query API](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-delete-by-query.html)
+The size is in the response, in bytes:
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/3.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/15.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/16.png)
+{% include figure.html src="5.png" alt="Index stats response showing size_in_bytes of 4087951 for my_fluent" w="717" h="718" %}
 
-This will delete all logs older than 7 days.
+### Check the threshold
 
-**Response:**
+A **Trigger** action converts the size to megabytes and compares it with the limit. I set a low limit of 1 MB for testing.
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/17.png)
+```json
+{
+  "rules": [
+    {
+      "path": "=http_request_action.body.indices.my_fluent.total.store.size_in_bytes/(1024*1024)",
+      "type": "field>value",
+      "value": "1"
+    }
+  ]
+}
+```
 
-##### **Full Workflow Structure:**
-Here is the workflow diagram for how the actions connect:
+### Send the report
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/18.png)
+A **Send Email** action reports the index name, its size and the time of the check:
 
-**Validate operations:**
+```html
+Index Name: my_fluent <br>
+Current Size: <<ROUND(http_request_action.body.indices.my_fluent.total.store.size_in_bytes/(1024*1024), 3)>> MB <br>
+Checked at: <<http_request_action.headers.date>>
+```
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/19.png)
+{% include figure.html src="14.png" alt="Email reporting that my_fluent is 3.899 MB" w="456" h="171" %}
 
-Update workflow by adding "Pre-Deletion" and "Post-Deletion" `Send Email Action` if "Threshold" exceeded :
+### Delete old documents
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/20.png)
+A second **HTTP Request** action calls the [delete by query API](https://www.elastic.co/guide/en/elasticsearch/reference/8.15/docs-delete-by-query.html):
 
+```json
+{
+  "url": "https://<your-elasticsearch-host>/my_fluent/_delete_by_query",
+  "content_type": "application_json",
+  "method": "post",
+  "payload": {
+    "query": {
+      "range": {
+        "@timestamp": { "lt": "now-7d/d" }
+      }
+    }
+  },
+  "basic_auth": ["<username>", "<<CREDENTIAL.elastic_password>>"]
+}
+```
 
----
-##### **Use Python Script**
-To implement this task using **Python**, we'll write a script that interacts with Elasticsearch via its API to:
-1. **Fetch the index size**.
-2. **Check if the size exceeds a threshold**.
-3. **Send an email report**.
-4. **Delete old logs if the threshold is exceeded**.
+`now-7d/d` means seven days ago, rounded down to the start of that day.
+
+> **Deletion can't be undone.** Send the same query to `_count` first to see how many documents match, and take a snapshot if you may need the data.
+{: .warning}
+
+The response confirms how many documents were removed:
+
+{% include figure.html src="17.png" alt="Delete by query response with 49 documents deleted" w="390" h="590" %}
+
+### Put it together
+
+The final story sends one email before the deletion and another after it. If the index is under the limit, it sends only the report.
+
+{% include figure.html src="20.png" alt="Complete Tines story with a trigger leading to a pre-deletion email, a delete request and a post-deletion email, and a separate report email for the other branch" caption="The dashed line is the trigger's no-match path." w="605" h="552" %}
+
+## Option 2: Python
+
+The script follows the same policy, and suits an environment without a SOAR platform. It needs the `requests` package.
 
 ```python
-import requests
+#!/usr/bin/env python3
+"""Delete old documents from an Elasticsearch index once it passes a size limit."""
+
+import os
 import smtplib
-from email.mime.text import MIMEText
+import sys
 from datetime import datetime
-from requests.auth import HTTPBasicAuth
+from email.message import EmailMessage
 
-# Elasticsearch configuration
-ES_URL = "https://localhost:9200" 
-INDEX = "my_fluent"
-THRESHOLD_MB = 5  
-ES_USERNAME = "elastic"
-ES_PASSWORD = "password"
+import requests
 
-# Gmail SMTP Configuration
-SMTP_SERVER = "smtp.gmail.com"
-SMTP_PORT = 587
-SMTP_USERNAME = "example@gmail.com"
-SMTP_PASSWORD = "apppassword"  
-EMAIL_FROM = "Ali"
-EMAIL_TO = ["recipient@example.com"]
+ES_URL = os.environ.get("ES_URL", "https://localhost:9200")
+ES_USER = os.environ.get("ES_USER", "elastic")
+ES_PASSWORD = os.environ["ES_PASSWORD"]
+ES_CA_CERT = os.environ.get("ES_CA_CERT", "http_ca.crt")
 
+INDEX = os.environ.get("INDEX", "my_fluent")
+THRESHOLD_MB = float(os.environ.get("THRESHOLD_MB", "5"))
+RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "7"))
 
-def fetch_index_size(index):
-    url = f"{ES_URL}/{index}/_stats/store"
-    try:
-        response = requests.get(url, auth=HTTPBasicAuth(ES_USERNAME, ES_PASSWORD), verify=False)  # Disable SSL certificate verification
-        response.raise_for_status()
-        data = response.json()
-        size_in_bytes = data['indices'][index]['total']['store']['size_in_bytes']
-        size_in_mb = size_in_bytes / (1024 * 1024)  # Convert to MB
-        return size_in_mb
-    except requests.exceptions.RequestException as e:
-        print(f"Error fetching index size: {e}")
-        return None
+SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp.gmail.com")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ["SMTP_USER"]
+SMTP_PASSWORD = os.environ["SMTP_PASSWORD"]
+EMAIL_TO = os.environ["EMAIL_TO"]  # separate several addresses with commas
+
+session = requests.Session()
+session.auth = (ES_USER, ES_PASSWORD)
+session.verify = ES_CA_CERT
 
 
-def send_email_report(index_name, size_in_mb, timestamp):
-    subject = "Task 2: Index Size Report"
-    body = f"""
-    Index Name: {index_name}
-    Current Size: {size_in_mb:.2f} MB
-    Checked at: {timestamp}
-    """
-    msg = MIMEText(body)
-    msg["Subject"] = subject
-    msg["From"] = EMAIL_FROM
-    msg["To"] = ", ".join(EMAIL_TO)
-
-    try:
-        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
-            server.starttls()
-            server.login(SMTP_USERNAME, SMTP_PASSWORD)
-            server.sendmail(EMAIL_FROM, EMAIL_TO, msg.as_string())
-        print("Email report sent successfully.")
-    except Exception as e:
-        print(f"Failed to send email: {e}")
+def index_size_mb():
+    response = session.get(f"{ES_URL}/{INDEX}/_stats/store", timeout=30)
+    response.raise_for_status()
+    size = response.json()["_all"]["total"]["store"]["size_in_bytes"]
+    return size / (1024 * 1024)
 
 
-def delete_old_logs(index, days=7):
-    url = f"{ES_URL}/{index}/_delete_by_query"
-    query = {
-        "query": {
-            "range": {
-                "@timestamp": {
-                    "lt": f"now-{days}d/d"
-                }
-            }
-        }
-    }
-    try:
-        response = requests.post(url, json=query, auth=HTTPBasicAuth(ES_USERNAME, ES_PASSWORD), verify=False)
-        response.raise_for_status()
-        result = response.json()
-        print(f"Deleted {result['deleted']} documents older than {days} days.")
-    except requests.exceptions.RequestException as e:
-        print(f"Error deleting old logs: {e}")
+def delete_old_documents():
+    query = {"query": {"range": {"@timestamp": {"lt": f"now-{RETENTION_DAYS}d/d"}}}}
+    response = session.post(
+        f"{ES_URL}/{INDEX}/_delete_by_query",
+        params={"conflicts": "proceed", "refresh": "true"},
+        json=query,
+        timeout=600,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if result["failures"]:
+        raise RuntimeError(f"{len(result['failures'])} documents could not be deleted")
+    return result["deleted"]
+
+
+def send_email(subject, lines):
+    checked_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = SMTP_USER
+    message["To"] = EMAIL_TO
+    message.set_content("\n".join([f"Index: {INDEX}", *lines, f"Checked at: {checked_at}"]))
+    with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=30) as server:
+        server.starttls()
+        server.login(SMTP_USER, SMTP_PASSWORD)
+        server.send_message(message)
+    print(f"Email sent: {subject}")
 
 
 def main():
-    # Fetch index size
-    index_size = fetch_index_size(INDEX)
-    
-    if index_size is None:
-        print("Failed to fetch index size. Exiting.")
+    size = index_size_mb()
+    if size <= THRESHOLD_MB:
+        send_email("Index size report", [f"Size: {size:.2f} MB, under the {THRESHOLD_MB:g} MB limit"])
         return
-    
-    # Get the current timestamp
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
-    # Send the email report
-    send_email_report(INDEX, index_size, timestamp)
 
-    # Check if the size exceeds the threshold
-    if index_size > THRESHOLD_MB:
-        print(f"Index size exceeds the threshold of {THRESHOLD_MB} MB.")
-        # Delete old logs if the threshold is exceeded
-        delete_old_logs(INDEX, days=7)
-    else:
-        print(f"Index size is within the threshold: {index_size:.2f} MB.")
-
-
-if __name__ == "__main__":
-    main()
-
-```
-To send emails using **Gmail's SMTP server** in the Python script, you'll need to configure Gmail's SMTP settings and update the `SMTP_SERVER`, `SMTP_PORT`, and authentication variables in the script. Gmail uses **OAuth2** for secure authentication, but you can also use an **App Password** if you have **2-Step Verification** enabled for your Google account.
-##### **Use an App Password**:
-
-If your account uses **2-Step Verification**, you must create an **App Password**:
-
-- Go to Google Account Security.
-- Under "Signing in to Google," enable **2-Step Verification** if it's not enabled.
-- Then, generate an **App Password**.
-![img1](/assets/images/2024-09-23-custom-retention-policy/21.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/22.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/23.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/24.png)
-Use this App Password instead of your regular Gmail password in the script.
-
-I added my credentials to the script and executed it:
-![img1](/assets/images/2024-09-23-custom-retention-policy/25.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/26.png)
-
-I tried on another index `.ds-metrics-system.network-default-2024.09.05-000001`:
-
-![img1](/assets/images/2024-09-23-custom-retention-policy/27.png)
-
-I updated the script to send "Pre-Deletion" and "Post-Deletion" emails:
-
-```python
-...
-    # Send the email report with the current index size
-    initial_email_subject = "Task 2: from pyscript"
-    initial_email_body = f"""
-    Index Name: {INDEX}
-    Current Size: {index_size:.2f} MB
-    Checked at: {timestamp}
-    """
-    send_email_report(initial_email_subject, initial_email_body)
-
-    # Check if the size exceeds the threshold
-    if index_size > THRESHOLD_MB:
-        print(f"Index size exceeds the threshold of {THRESHOLD_MB} MB.")
-        
-        # Send email before deleting
-        pre_deletion_subject = "Task 2: Pre-Deletion Notification"
-        pre_deletion_body = f"""
-        Index Name: {INDEX}
-        Current Size: {index_size:.2f} MB
-        Action: Deleting logs older than 7 dayss.
-        """
-        send_email_report(pre_deletion_subject, pre_deletion_body)
-        
-        # Delete old logs if the threshold is exceeded
-        deleted_docs = delete_old_logs(INDEX, days=7)
-        
-        if deleted_docs is not None:
-            # Send email after deleting
-            post_deletion_subject = "Task 2: Post-Deletion Report"
-            post_deletion_body = f"""
-            Index Name: {INDEX}
-            Logs older than 7 dayss have been deleted.
-            Documents deleted: {deleted_docs}
-            Current Size: {index_size:.2f} MB
-            Checked at: {timestamp}
-            """
-            send_email_report(post_deletion_subject, post_deletion_body)
-        else:
-            print("Error occurred during deletion. No email sent for post-deletion.")
-    else:
-        print(f"Index size is within the threshold: {index_size:.2f} MB.")
+    send_email(
+        "Retention: deletion starting",
+        [
+            f"Size: {size:.2f} MB, over the {THRESHOLD_MB:g} MB limit",
+            f"Action: deleting documents older than {RETENTION_DAYS} days",
+        ],
+    )
+    deleted = delete_old_documents()
+    send_email(
+        "Retention: deletion finished",
+        [f"Documents deleted: {deleted}", f"Size now: {index_size_mb():.2f} MB"],
+    )
 
 
 if __name__ == "__main__":
-    main()
-
+    try:
+        main()
+    except (requests.RequestException, smtplib.SMTPException, OSError, RuntimeError) as error:
+        sys.exit(f"Retention check failed: {error}")
 ```
-**Run:**
-![img1](/assets/images/2024-09-23-custom-retention-policy/28.png)
 
-**Results:**
+Some choices in it are deliberate:
 
-![img1](/assets/images/2024-09-23-custom-retention-policy/29.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/30.png)
-![img1](/assets/images/2024-09-23-custom-retention-policy/31.png)
+- **Secrets come from environment variables**, so the script can be shared or committed safely.
+- **TLS verification stays on.** The script trusts the CA that Elasticsearch generates at install time. Copy `/etc/elasticsearch/certs/http_ca.crt` to a place the script can read, and set `ES_CA_CERT` to its path.
+- **A failed warning email stops the run.** Nothing is deleted unless the first notification was sent.
 
----
+### Send email through Gmail
 
-In this Post, we have demonstrated how to implement a custom retention policy for Elasticsearch indices using Tines and Python. We have also shown how to automate the process of sending emails to notify security team before and after deleting logs.
+Gmail doesn't accept your normal password from a script. Turn on 2-Step Verification, then create an [app password](https://support.google.com/accounts/answer/185833) and use it as `SMTP_PASSWORD`.
 
+{% include figure.html src="22.png" alt="Google Account search results with App passwords highlighted" w="1172" h="525" %}
 
+### Run it
+
+```bash
+export ES_PASSWORD='...' SMTP_USER='you@gmail.com' SMTP_PASSWORD='...' EMAIL_TO='soc@example.com'
+export ES_CA_CERT=/path/to/http_ca.crt
+python3 retention.py
+```
+
+The screenshots below are from my original version of the script, which used slightly different wording. At 3.9 MB, `my_fluent` was under the 5 MB limit, so only a report was sent:
+
+{% include figure.html src="25.png" alt="Terminal output saying the email was sent and the index size is within the threshold at 3.90 MB" w="807" h="217" %}
+
+To test a deletion, I pointed it at a larger index, `.ds-metrics-system.network-default-2024.09.05-000001`:
+
+{% include figure.html src="28.png" alt="Terminal output showing that the threshold was exceeded and that three emails were sent" w="1905" h="246" %}
+
+{% include figure.html src="31.png" alt="Post-deletion email reporting that 19,123 documents were deleted" caption="The post-deletion report: 19,123 documents removed." w="562" h="285" %}
+
+To run it every night at 02:00, call it from cron through a wrapper script that sets the variables.
+
+## Why the size may not drop at once
+
+Elasticsearch doesn't free disk space as soon as documents are deleted. It marks them as deleted, and reclaims the space later when it merges segments. The size in the second email can therefore be close to the first.
+
+If you need the space sooner, you can force a merge:
+
+```bash
+curl --cacert http_ca.crt -u elastic -X POST "https://localhost:9200/my_fluent/_forcemerge?only_expunge_deletes=true"
+```
+
+This is a heavy operation, so run it at a quiet time. It is also the main reason to prefer ILM for large volumes: deleting a whole index frees its space immediately.
+
+## Which one to use
+
+| | ILM | Tines | Python |
+|---|---|---|---|
+| Extra infrastructure | None | Tines account | A machine with cron |
+| Deletes | Whole indices | Matching documents | Matching documents |
+| Notifications | Not built in | Yes | Yes |
+| Best for | Most log data | Teams already using SOAR | Custom rules without SOAR |

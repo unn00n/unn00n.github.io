@@ -1,14 +1,29 @@
-
 url: "https://unn00n.github.io"
 baseurl: ""
 
 title: Unn00n
+tagline: SOC engineering, detection and digital forensics
+description: >-
+  Lab notes and CTF writeups by Ali ElRhyashi on SOC engineering, detection,
+  security automation and digital forensics.
+lang: en
 markdown: kramdown
 
-# for atom feed
+# Used by jekyll-feed and jekyll-seo-tag
 author:
-  name: Unn00n
+  name: Ali ElRhyashi
   email: unn00n@outlook.com
+
+twitter:
+  username: unn0x0n
+
+social:
+  name: Ali ElRhyashi
+  links:
+    - https://github.com/unn00n
+    - https://www.linkedin.com/in/ali-elrhyashi
+    - https://medium.com/@unn00n
+    - https://twitter.com/unn0x0n
 
 plugins:
   - jemoji
@@ -23,8 +38,16 @@ collections:
 
 defaults:
   - scope:
-      path: "_posts"
+      path: ""
+      type: posts
     values:
-      layout: "post"
+      layout: post
       permalink: /posts/:title/
-exclude: ["sitemap.xml", "feed.xml", "LICENSE", "README.md"]
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - LICENSE
+  - README.md
+  - node_modules
+  - vendor

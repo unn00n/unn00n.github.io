@@ -1,8 +1,9 @@
-<div align="center">
-  <script src="https://tryhackme.com/badge/2112874"></script>
-</div>
-<footer>
-  <p>&copy; {{ 'now' | date: "%Y" }} | {{site.title}}</p>
-  
+<footer class="site-footer wrap">
+  <p>&copy; {{ site.time | date: "%Y" }} {{ site.data.author.name }}</p>
+  <ul>
+    {% for link in site.data.author.contact %}
+    <li><a href="{{ link.url }}" rel="me">{{ link.title }}</a></li>
+    {% endfor %}
+    <li><a href="{{ '/feed.xml' | relative_url }}">RSS</a></li>
+  </ul>
 </footer>
-<script src="{{site.baseurl}}/assets/js/mode.js" defer></script>

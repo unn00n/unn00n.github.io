@@ -1,0 +1,14 @@
+# Every category used in a post's front matter needs an entry here,
+# otherwise the post will not be listed on /topics/.
+- name: SOC Engineering
+  description: Building and running the SIEM, log pipeline and case management behind a SOC.
+- name: Automation
+  description: SOAR workflows and scripts that take repetitive work off analysts.
+- name: Network Security
+  description: Packet capture, protocol analysis and intrusion detection rules.
+- name: Digital Forensics
+  description: Tools and methods for examining disk images, memory, logs and files.
+- name: CTF Writeups
+  description: How I solved challenges in Capture the Flag competitions.
+- name: Training
+  description: Courses and programmes, and what I took from them.

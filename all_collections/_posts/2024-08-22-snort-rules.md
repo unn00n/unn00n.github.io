@@ -1,81 +1,102 @@
 ---
-layout: post
-title: "Snort Rules in Action (3 Scenarios)"
-date: 2024-08-22 
-thumbnail: /assets/images/2024-08-22-snort-rules/thumb0.png
-categories: [Snort, IDS, IPS, Rules]
+title: "Three Snort rules, tested: ping flood, plaintext login and foreign traffic"
+description: Three detection scenarios in a small lab, with the rule I ran, the alert it produced and what I would change before using it in production.
+date: 2024-08-22
+last_modified_at: 2026-12-26
+categories: [Network Security]
+image: /assets/images/2024-08-22-snort-rules/thumb0.png
+images: /assets/images/2024-08-22-snort-rules
 ---
-#### Rule#1: Detecting Denial of Service (DoS) Attacks with Snort 
-##### Understanding the Attack
-A Denial of Service (DoS) attack overwhelms a target by sending a flood of packets, making it unavailable for legitimate users. The Snort rule for detecting a Ping Flood (a form of DoS attack using ICMP packets) monitors the network for excessive ICMP traffic, which is typically used by ping utilities.
-Send flood ping packets using “ping -f” 
-##### Generating the Ping Flood
-To test this rule, a flood of ICMP ping packets is generated using the following command:
+
+Each scenario below follows the same pattern: generate the traffic, write a rule for it, check the alert, then look at where the rule falls short. The rules use Snort 2.9 syntax, which differs slightly from Snort 3.
+
+## Rule 1: ping flood
+
+A ping flood sends ICMP echo requests as fast as possible to exhaust the target. To generate one against a machine you own:
+
 ```bash
-ping -f <target IP>
+sudo ping -f <target-ip>
 ```
 
-![ping](/assets/images/2024-08-22-snort-rules/0.jpg)<br>
-This command sends multiple ICMP echo requests (pings) to a specific IP address rapidly.
-##### Snort Rule for Ping Flood Detection
-The Snort rule to detect this ping flood is written as follows:
+{% include figure.html src="0.jpg" alt="Terminal running sudo ping -f against 192.168.1.11" w="500" h="86" %}
 
-**Rule:**
-```
+A single ping is normal, so the rule has to look at the rate:
+
+```text
 alert icmp any any -> any any (msg:"Ping Flood detected"; threshold:type both, track by_src, count 100, seconds 1; sid:1000004; rev:1;)
 ```
-##### Monitoring and Response
-Once the Snort rule is applied and snort is running the system will alert when it detects a ping flood. The threshold is set to track by source IP and count 100 packets in 1 second. This means that if the system detects 100 ICMP packets from the same source IP in 1 second, it will trigger an alert.
 
-![ping](/assets/images/2024-08-22-snort-rules/1.jpg)
+`track by_src, count 100, seconds 1` means 100 packets from one source within one second. `type both` limits the output to one alert per interval, so the flood doesn't also flood the log.
 
-#### Rule#2: Unencrypted Login Credentials Detection 
-##### Vulnerability Identification
-Many login forms on websites transmit sensitive user credentials (like usernames and passwords) without encryption, especially over HTTP (port 80). This is a major security risk, as attackers can easily capture these credentials through packet sniffing tools like Wireshark.
-##### Setting Up a Test Scenario
-To simulate an unencrypted login detection scenario, a simple HTML login form is hosted on an Apache server. The Apache server listens on port 80 (the default HTTP port) and delivers the login form to users. The form is designed to send the username and password to the server without encryption.
+{% include figure.html src="1.jpg" alt="Snort alert log showing one Ping Flood detected alert per second from 192.168.1.11 to 192.168.1.9" caption="One alert per second for as long as the flood runs." w="576" h="356" %}
 
+### What I would change
 
-Create a Sample Login Page, and host the “index.html” file on Apache server.
+The alerts name `192.168.1.11` as the source, which is the machine being flooded. The rule matches all ICMP, so it also counts the victim's replies. Adding `itype:8` limits it to echo requests and points the alert at the attacker:
 
----
-💡 You can head to this post [Here]({{ site.baseurl }}{% post_url 2024-08-10-setup-apache-server %}) to know how to setup an apache server.
-
----
-
-![ping](/assets/images/2024-08-22-snort-rules/2.png)
-![ping](/assets/images/2024-08-22-snort-rules/3.png) 
-
-The following Snort rule is designed to detect any login attempts over unencrypted channels:
-
-**Rule:**
+```text
+alert icmp any any -> $HOME_NET any (msg:"Ping flood detected"; itype:8; threshold:type both, track by_src, count 100, seconds 1; sid:1000004; rev:2;)
 ```
-alert tcp any any -> any 80 (msg:"Unencrypted Login Detected - Test"; content:"password="; sid:1000016; classtype:poli>
+
+The in-rule `threshold` option is deprecated. New rules should use `detection_filter`, with an `event_filter` to limit the number of alerts.
+
+## Rule 2: login sent in plaintext
+
+A login form served over HTTP exposes the username and password to anyone who can capture the traffic. To test this, I hosted a basic form on the Apache server from [my earlier post]({{ site.baseurl }}{% post_url 2024-08-10-setup-apache-server %}).
+
+{% include figure.html src="2.png" alt="HTML source of a login form that posts username and password fields" caption="The form posts its fields without encryption." w="575" h="164" %}
+
+{% include figure.html src="3.png" alt="The login form in a browser with a username and password filled in" w="359" h="275" %}
+
+The rule looks for the password field name in traffic to port 80:
+
+```text
+alert tcp any any -> any 80 (msg:"Unencrypted Login Detected - Test"; content:"password="; classtype:policy-violation; sid:1000016;)
 ```
-##### Testing and Response
-The test is carried out by submitting login credentials through the unencrypted form. Snort will trigger an alert as soon as it detects a POST request on port 80.
 
-![ping](/assets/images/2024-08-22-snort-rules/4.png) 
-  
-#### Rule#3: Detecting Traffic from an Outer Country
-##### Understanding the Need
-In many cases, traffic originating from specific countries may be considered suspicious due to high rates of cyber-attacks. Network administrators might want to block or monitor traffic from certain geographic regions.
+{% include figure.html src="4.png" alt="Snort console showing an Unencrypted Login Detected alert for traffic to port 80" caption="Submitting the form triggers the alert." w="575" h="120" %}
 
-##### Setting Up the VPN
-To test this rule, the network administrator sets up a VPN on a Windows machine to simulate traffic originating from a foreign country. The VPN is configured to use a server located in a different country.
+### What I would change
 
-Open a VPN on the windows machine and access the Apache Server 
- 
-![ping](/assets/images/2024-08-22-snort-rules/5.png)  
-![ping](/assets/images/2024-08-22-snort-rules/6.png) 
+The rule matches `password=` anywhere in the packet, including in a URL or a page about passwords. Restricting it to the body of a POST request removes most of that noise:
 
-The Snort rule to detect traffic from a list of blocked foreign IP ranges is as follows:
-
-**Rule:** 
+```text
+alert tcp any any -> $HOME_NET 80 (msg:"Login submitted over plaintext HTTP"; flow:to_server,established; content:"POST"; http_method; content:"password="; http_client_body; nocase; classtype:policy-violation; sid:1000016; rev:2;)
 ```
-alert tcp ![41.0.0.0/8,156.0.0.0/12,197.0.0.0/8] any -> $HOME_NET 80 (msg:"Alert: HTTP Request from Outside Egypt"; flow:to_server,established; content:"GET "; http_method; sid:1000025; classtype:policy-violation;) 
-```
-##### Monitoring and Response
-Once the rule is in place, any TCP traffic that originates from IP ranges not included in the specified list will trigger an alert. This helps network administrators to block unwanted or suspicious traffic from external sources.
 
-![ping](/assets/images/2024-08-22-snort-rules/7.png) 
+It still depends on the field being named `password`. The lasting fix is to serve the form over HTTPS.
+
+## Rule 3: traffic from outside the country
+
+If a service is only meant for local users, requests from abroad may deserve attention. This rule alerts on HTTP requests from any address outside a list of ranges that cover Egypt:
+
+```text
+alert tcp ![41.0.0.0/8,156.0.0.0/12,197.0.0.0/8] any -> $HOME_NET 80 (msg:"Alert: HTTP Request from Outside Egypt"; flow:to_server,established; content:"GET"; http_method; classtype:policy-violation; sid:1000025;)
+```
+
+I connected the Windows machine to a VPN with an exit address in the United States, then opened the page on the Apache server.
+
+{% include figure.html src="6.png" alt="An IP lookup page showing a public address located in Cheyenne, Wyoming, US" caption="The public address while the VPN was connected." w="576" h="191" %}
+
+{% include figure.html src="7.png" alt="Snort console with two Traffic from outside Egypt alerts, one from 192.168.228.1 and one going to 172.64.149.23" caption="Alerts from an earlier version of the rule, SID 1000022, which matched traffic in both directions." w="576" h="74" %}
+
+### What this test really shows
+
+The rule fired, but not because of the VPN. The first alert's source is `192.168.228.1`, the host's private address, because traffic between a host and its own VM never passes through the VPN. The rule matched because a private address is not in the Egyptian list either. A valid test needs a server that is reachable from the internet.
+
+Two more limits to know about:
+
+- **The ranges are too broad.** All of `41.0.0.0/8` and `197.0.0.0/8` is assigned to Africa, not only Egypt. Use current country data, such as a GeoIP database, in place of hand-written ranges.
+- **Private networks need an exception.** Without one, every internal client triggers the alert.
+
+Location is also a weak signal, because an attacker can use a local VPN exit as easily as I used a foreign one. I would use this to add context to other alerts, not to block traffic.
+
+## Summary
+
+| Rule | Detects | Main weakness |
+|---|---|---|
+| Ping flood | 100 or more ICMP packets a second from one source | Counts replies unless limited to `itype:8` |
+| Plaintext login | `password=` sent to port 80 | Depends on the field name |
+| Foreign traffic | Sources outside listed ranges | Ranges are broad, and private addresses match |
+
+The most useful habit from this lab was reading the source and destination of every alert. A rule that fires is not always a rule that works.

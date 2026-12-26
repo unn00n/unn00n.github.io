@@ -1,113 +1,106 @@
 ---
-layout: post
-title: Elastic Alert Integration with IRIS using Tines
-date: 2024-09-22 
-thumbnail: /assets/images/2024-09-22-elastic-alert-integration-with-tines/thumb.png
-categories: [Tines Story Development, SOC Engineering, Setup, SIEM, Elastic]
----
-Hey there!,
-
-In this post, we will explore how to integrate Elastic Alert with IRIS using Tines.
-First let's introduce IRIS V2:
-##### What is IRIS V2?
-IRIS V2 is an open-source incident response platform designed to help cybersecurity teams collaborate and manage investigations effectively. It allows users to process alerts, manage cases, track evidence, and automate tasks. IRIS supports integration with various tools (like VirusTotal and MISP), has an API for automation, and is easy to deploy via Docker. The platform, created by the Airbus Cybersecurity CSIRT team, is highly customizable and aims to streamline incident response operations for organizations.
-
-To successfully implement the integration of **Elastic Alert Tracking** with **IRIS V2** using **Tines**, we can break down the process into a set of structured steps, as follows:
-##### Prerequisites
-- **Elasticsearch instance**: Ensure Elasticsearch is running in your environment.
-- **IRIS V2 ticketing system**: IRIS V2 must be hosted and accessible for the ticketing integration.
-- **Tines SOAR platform**: Tines must be accessible from your environment.
-- **ngrok**: You can use ngrok platform to expose Elasticsearch and IRIS V2 to Internet.
-###### High-Level Overview
-1. **Deploy IRIS V2**.
-2. **Connect Elasticsearch with Tines via the Elasticsearch API**.
-3. **Configure Tines to automate the alert retrieval from Elasticsearch and integrate ticket creation into IRIS V2**.
-
-### Step 1: IRIS V2 Installation and Configuration
-1. **IRIS V2 Overview:**
-   - IRIS V2 is an open-source incident response and ticketing platform designed for handling security events. It offers collaborative workflows and structured investigations.
-   - Visit the [official IRIS documentation](https://dfir-iris.org/) for guidance on installation, or use their [GitHub repository](https://github.com/dfir-iris/iris-web) to download the latest release.
-
-2. **Installation Steps:**
-   - **Pre-requisites:** You will need a system configured with Docker and Docker Compose (IRIS runs as Docker containers).
-    - Install Docker: 
-    ```bash
-##### Install necessary prerequisites:
-sudo apt install apt-transport-https ca-certificates curl software properties-common
-##### Add Docker’s official GPG key:
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
-##### Set up the stable Docker repository:
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-##### Update your package list to include Docker’s repository:
-sudo apt update
-##### Install Docker:
-sudo apt install docker-ce docker-ce-cli containerd.io
-```
-
-
-- Install IRIS V2:
-	-  **Clone the IRIS repository:**
-```bash
-     git clone https://github.com/dfir-iris/iris-web.git
-     cd iris-web
-```
-![img1](/assets/images/2024-09-22-elastic-alert-integration-with-tines/1.png)
-![img2](/assets/images/2024-09-22-elastic-alert-integration-with-tines/2.png)
-   - **Environment configuration:**
-     Customize the `.env` file to set up credentials, database connections, and other necessary configurations.
-     ![img3](/assets/images/2024-09-22-elastic-alert-integration-with-tines/3.png)
-     ![img4](/assets/images/2024-09-22-elastic-alert-integration-with-tines/4.png)
-     ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/5.png)
-
-- **Start IRIS V2:**
-     - Use Docker Compose to start the service:
-       ```bash
-       docker-compose up
-       ```
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/6.png)
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/7.png)
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/8.png)
-Check logs to get administrator's password:
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/9.png)
- After installation, IRIS V2 should be accessible via a web browser at the configured IP and port.
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/10.png)
- ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/11.png)
-
-##### Use **ngrok** to expose the local IRIS V2 and Elasticsearch service to the internet:
-**Ngrok** is a tool that provides secure tunnels to expose a local server or service to the internet. It enables us to share our local environment with external users without deploying to a cloud server.
-
-**Install ngrok via Apt:**
-```bash
- curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null && echo "deb https://ngrok-agent.s3.amazonaws.com buster main" | sudo tee /etc/apt/sources.list.d/ngrok.list && sudo apt update && sudo apt install ngrok
-```
-Create account on [https://ngrok.com](https://ngrok.com) and navigate to `Your Authtoken` 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/12.png)
-**Add authtoken:**
-copy you `Authtoken` and run: `ngrok config add-authtoken <token>`
-- Edit `ngrok.yml` :
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/13.png)
-Run `ngrok start --all` to start `ngrok`:
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/14.png)
-Check Elasticsearch:
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/15.png)
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/16.png)
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/17.png)
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/18.png)
-Check IRIS:
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/19.png)
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/20.png)
-
+title: Creating DFIR-IRIS cases from Elasticsearch alerts with Tines
+description: Deploy DFIR-IRIS with Docker, then build a Tines story that reads alerts from Elasticsearch and opens a case for each one.
+date: 2024-09-22
+last_modified_at: 2026-12-26
+categories: [SOC Engineering, Automation]
+image: /assets/images/2024-09-22-elastic-alert-integration-with-tines/thumb.png
+images: /assets/images/2024-09-22-elastic-alert-integration-with-tines
 ---
 
-##### Step 2: Elasticsearch Integration Using Tines
-1. **Tines Overview:**
-   - Tines is a Security Orchestration, Automation, and Response (SOAR) platform that can automate workflows by interacting with different APIs.
-###### **Add Alerts to Elasticsearch**
-    - Index a set of simulated alerts into Elasticsearch.
-    - Use the **Bulk API** to upload alerts in JSON format for later retrieval via Tines.
-    - Example JSON structure:
+An alert that nobody tracks is easily lost. This post connects Elasticsearch to a case management system, so that every alert becomes a case an analyst can own. Tines sits in the middle and moves the data.
+
+[DFIR-IRIS](https://github.com/dfir-iris/iris-web) is an open-source platform for managing incident investigations. It started within Airbus CyberSecurity's CSIRT. It tracks cases, evidence and tasks, and has an API that covers all of it.
+
+## What you need
+
+- An Elasticsearch server, such as the one from [my SIEM lab]({{ site.baseurl }}{% post_url 2024-09-08-elastic-stack %})
+- A machine with [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/)
+- A Tines account
+- An [ngrok](https://ngrok.com/) account, so that Tines can reach services in a home lab
+
+## 1. Deploy DFIR-IRIS
+
+Clone the repository and check out a release. I used v2.4.12.
 
 ```bash
+git clone https://github.com/dfir-iris/iris-web.git
+cd iris-web
+git checkout v2.4.12
+cp .env.model .env
+```
+
+Edit `.env` and replace the default secrets with long random values. `openssl rand -base64 48` generates a suitable one.
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_PASSWORD` | Database password |
+| `POSTGRES_ADMIN_PASSWORD` | Database administrator password |
+| `IRIS_SECRET_KEY` | Signs user sessions |
+| `IRIS_SECURITY_PASSWORD_SALT` | Salt for password handling |
+
+Download the images and start the services:
+
+```bash
+sudo docker compose pull
+sudo docker compose up
+```
+
+{% include figure.html src="6.png" alt="Docker Compose output showing the five IRIS containers running" caption="Five containers: database, message queue, application, web server and worker." w="798" h="365" %}
+
+On first start, IRIS creates an `administrator` account and prints its password once in the log. Find it before it scrolls away:
+
+{% include figure.html src="9.png" alt="IRIS startup log with the administrator username and password line highlighted" w="1513" h="331" %}
+
+Log in at `https://localhost` and change that password.
+
+{% include figure.html src="10.png" alt="The IRIS sign-in page at localhost" w="1918" h="792" %}
+
+## 2. Make both services reachable
+
+Tines runs in the cloud and can't reach a private network. ngrok gives each local service a public address.
+
+> **This puts your SIEM on the internet.** Use strong passwords and test data only, and stop the tunnels when you finish. For real data, use a private connection such as a Tines Tunnel.
+{: .warning}
+
+Install ngrok, copy your authtoken from the dashboard and register it:
+
+```bash
+ngrok config add-authtoken <your-token>
+```
+
+Then define both tunnels in `~/.config/ngrok/ngrok.yml`:
+
+```yaml
+version: "3"
+agent:
+  authtoken: <your-token>
+
+tunnels:
+  elasticsearch:
+    proto: http
+    addr: https://localhost:9200
+    host_header: rewrite
+  iris:
+    proto: http
+    addr: https://localhost:443
+    host_header: rewrite
+```
+
+```bash
+ngrok start --all
+```
+
+{% include figure.html src="14.png" alt="ngrok status showing two forwarding addresses, one for port 9200 and one for port 443" caption="Each service now has a public address." w="1760" h="725" %}
+
+Open both addresses to check them. Elasticsearch should ask for a login and return its version, and IRIS should show its sign-in page.
+
+## 3. Add test alerts
+
+I used simulated alerts so that the results were predictable. In Kibana's **Dev Tools**, send them with the Bulk API:
+
+```text
+POST /_bulk
 { "index": { "_index": "alerts" } }
 { "timestamp": "2024-09-20T12:00:00", "alert_id": "1", "alert_type": "security", "message": "Unauthorized login attempt detected", "severity": "high", "status": "active" }
 { "index": { "_index": "alerts" } }
@@ -119,57 +112,32 @@ Check IRIS:
 { "index": { "_index": "alerts" } }
 { "timestamp": "2024-09-20T13:30:00", "alert_id": "5", "alert_type": "security", "message": "Potential SQL injection detected", "severity": "high", "status": "active" }
 ```
-Check on Kibana: `Stack Management` -> `Index Management`
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/21.png)
 
+The `alerts` index then appears under **Stack Management > Index Management**.
 
-2. **Retrieve Elasticsearch Alerts:**
-   - **API Access to Elasticsearch:**
-     Elasticsearch provides a RESTful API to query SIEM alerts. You will need to configure an appropriate query to retrieve these alerts.
-     Example query to get alerts from an Elasticsearch instance:
-```bash
-POST /alerts/_search
-{
-"query": {
-"match_all": {}
-  }
-}       
-```
+{% include figure.html src="21.png" alt="Index Management in Kibana with the alerts index highlighted, holding 15 documents" caption="My index holds 15 documents because I sent the batch three times. The query below has to deal with those duplicates." w="1918" h="793" %}
 
-Ensure the API is reachable and correctly configured for access via Tines.
+## 4. Query the alerts from Tines
 
-3. **Configure Tines Story for Elasticsearch Alert Retrieval:**
-   - **Create an Agent in Tines** that retrieves alerts from Elasticsearch.
-     - Use the **HTTP Request Action** in Tines to send a POST request to Elasticsearch API.
-     - Configure the request parameters, including Elasticsearch credentials, endpoint, and query body.
-     - Example Tines action configuration:
-    
+In a new story, add an **HTTP Request** action named *Query Elasticsearch*:
+
 ```json
 {
-  "url": "https://e6b6-105-3.ngrok-free.app/alerts/_search",
-  "content_type": "json",
+  "url": "https://<your-elasticsearch-tunnel>/alerts/_search",
+  "content_type": "application_json",
   "method": "post",
   "payload": {
     "size": 0,
     "aggs": {
       "unique_alerts": {
-        "terms": {
-          "field": "alert_id.keyword",
-          "size": 10
-        },
+        "terms": { "field": "alert_id.keyword", "size": 10 },
         "aggs": {
           "top_alerts_hits": {
             "top_hits": {
               "size": 1,
+              "sort": [{ "timestamp": { "order": "desc" } }],
               "_source": {
-                "includes": [
-                  "alert_id",
-                  "alert_type",
-                  "message",
-                  "severity",
-                  "timestamp",
-                  "status"
-                ]
+                "includes": ["alert_id", "alert_type", "message", "severity", "timestamp", "status"]
               }
             }
           }
@@ -177,88 +145,99 @@ Ensure the API is reachable and correctly configured for access via Tines.
       }
     }
   },
-  "basic_auth": [
-    "elastic",
-    "yourpasswd"
-  ]
+  "basic_auth": ["elastic", "<<CREDENTIAL.elastic_password>>"]
 }
 ```
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/22.png)
 
-##### Explanation of the Example:
-1. **Size of Hits**:  
-    The `"size": 0` is set to prevent Elasticsearch from returning the default search results. Since we are interested in unique alerts, we only want the aggregated results.
-    
-2. **Aggregation**:  
-    The `aggs` field introduces a **terms aggregation** on the `alert_id.keyword` field. This will group all alerts by their unique `alert_id`.
-    
-3. **Top Hits Aggregation**:  
-    The `top_hits` aggregation under each unique bucket ensures that only the latest entry for each unique `alert_id` is returned, with fields like `alert_id`, `alert_type`, `message`, `severity`, `timestamp`, and `status`.
-    
-4. **Field Name**:  
-    I’ve used `alert_id.keyword` because Elasticsearch stores terms aggregations on exact (not analyzed) values, which often requires using the `.keyword` version of the field (depending on your mapping).
+The query returns each alert once, even if it was indexed several times:
 
-Test:
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/23.png)
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/24.png)
+- `"size": 0` leaves out the normal search results, because only the aggregation is needed.
+- `terms` groups documents by `alert_id`. It uses the `.keyword` field because aggregations need exact values, not analysed text.
+- `top_hits` with a descending sort keeps the newest document in each group. Without the sort, which document you get is not guaranteed.
 
-Transform the data retrieved from the Elasticsearch query by adding `Event Transform`:
+The `terms` size limits the result to 10 alerts, so raise it for larger sets.
 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/25.png)
+{% include figure.html src="24.png" alt="Query result showing the bucket for alert 1 with a document count of 3 and the alert's fields" caption="Alert 1 was indexed three times but appears as one bucket." w="1132" h="737" %}
 
-Set `Mode` to **"Explode"**, which means that the data will be broken down into individual events. It creates multiple events from a single object (useful for iterating through arrays or lists).
+## 5. Reduce the response to single alerts
 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/26.png)
+The alerts are nested inside the aggregation, so two **Event Transform** actions in explode mode unpack them.
 
-The path is `query_elasticsearch.body.aggregations.unique_alerts.buckets`, which means that this path points to a specific part of that response where we need to extract the data.
-`To`: The result of the transformation is being sent to the field `alert_title`, which stores the alert titles found in the Elasticsearch query.
+The first creates one event for each alert group:
 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/27.png)
+```json
+{
+  "mode": "explode",
+  "path": "=query_elasticsearch.body.aggregations.unique_alerts.buckets",
+  "to": "alert_title",
+  "limit": "500"
+}
+```
 
-Add another `Event Transform`:
+The second extracts the document inside each group:
 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/28.png)
+```json
+{
+  "mode": "explode",
+  "path": "=event_transform_action.alert_title.top_alerts_hits.hits.hits",
+  "to": "alert_hits",
+  "limit": "500"
+}
+```
 
-Set path to drill down into the alert data's nested structure to extract individual "hits"
-Each item (or "hit") from the exploded array will be stored or processed under the `alert_hits` field.
+{% include figure.html src="28.png" alt="Tines story with the query followed by two Event Transform actions" w="371" h="364" %}
 
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/29.png)
+## 6. Create the cases
 
----
+IRIS creates a case from a POST request to `/manage/cases/add`. Four fields are required:
 
-##### Step 3: Alert Ticketing in IRIS V2
-1. **IRIS V2 Ticket Creation via API:**
-   - IRIS provides a REST API for ticket creation. Use this API in conjunction with the data retrieved from Elasticsearch via Tines.
-   - Example API call to create a ticket:
-    ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/30.png)
-    ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/31.png)
+{% include figure.html src="31.png" alt="IRIS API documentation listing case_soc_id, case_customer, case_name and case_description as required fields" w="886" h="859" %}
 
-2. **Configure Tines Story for Ticket Creation:**
-   - **Create another agent in Tines** that handles IRIS ticket creation.
-     - This agent should listen for new data (Elasticsearch alerts) from the previous agent and then create tickets in IRIS using the HTTP Request Action.
-     - Example configuration:
-    ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/32.png)
-    ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/33.png)
+Each user has an API key under **My settings**. Store it in Tines as a credential.
 
-- **URL**: Sends a `POST` request to the IRIS V2 API (exposed via ngrok).
-- **Payload**: Contains case details, including the SOC alert ID and message extracted from the alert (`alert_id`, `message`).
-- **Authorization**: Uses a Bearer token for API authentication.
-	To obtain an API key. Each user is automatically attributed one when it is created. It can be found on the left panel, under username and `My Settings`.
-    ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/34.png)
+{% include figure.html src="34.png" alt="The IRIS My settings page with the API key field highlighted" caption="Where to find the API key. This is the sample image from the IRIS documentation." w="2808" h="1532" %}
 
----
+Add a second **HTTP Request** action:
 
-##### Step 4: Testing and Evaluation
-1. **Run the Full Workflow:**
-![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/35.png)
+```json
+{
+  "url": "https://<your-iris-tunnel>/manage/cases/add",
+  "content_type": "application_json",
+  "method": "post",
+  "payload": {
+    "case_soc_id": "SOC_<<event_transform_action.alert_hits._source.alert_id>>",
+    "case_customer": 1,
+    "case_name": "<<event_transform_action.alert_hits._source.message>>",
+    "case_description": "Automated case creation via Tines"
+  },
+  "headers": {
+    "Authorization": "Bearer <<CREDENTIAL.iris_api_key>>"
+  }
+}
+```
 
+## 7. Run the story
 
-   - Ensure that alerts are being pulled from Elasticsearch by checking the logs and monitoring activity in Tines.
-   - Confirm that for every alert retrieved by Tines, a corresponding ticket is created in IRIS V2. Cross-check the alert details with the tickets.
+{% include figure.html src="35.png" alt="The finished Tines story: query, two transforms and the request to IRIS" caption="The complete story." w="402" h="542" %}
 
-3. **Validate System Operation:**
-   ![img5](/assets/images/2024-09-22-elastic-alert-integration-with-tines/36.png)
+The cases appear on the IRIS dashboard:
 
----
+{% include figure.html src="36.png" alt="IRIS dashboard listing open cases created from alerts, including two named Unauthorized login attempt detected" caption="Each alert is now an open case." w="1918" h="607" %}
 
-By following these steps, you'll have a robust system that integrates Elasticsearch SIEM alerts with the IRIS V2 ticketing system, managed via Tines.
+## What I would fix before real use
+
+The dashboard shows two problems with this version:
+
+- **Repeat runs create duplicates.** Cases 2 and 6 are the same alert, because the story doesn't remember what it already sent. Mark each alert as processed in Elasticsearch, or search IRIS for the `case_soc_id` first.
+- **Resolved alerts become cases.** Case 4 comes from an alert with the status `resolved`. Add a filter to the query so that only active alerts are returned:
+
+```json
+"query": { "term": { "status.keyword": "active" } }
+```
+
+I would also put the severity and timestamp in the case description, so that analysts can prioritise without going back to Kibana. And since IRIS has its own alerts queue, sending alerts there first would let an analyst decide which ones deserve a case.
+
+## References
+
+- [DFIR-IRIS documentation](https://docs.dfir-iris.org/)
+- [Event Transform](https://www.tines.com/docs/actions/types/event-transformation/), Tines documentation

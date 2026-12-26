@@ -1,0 +1,4 @@
+<figure>
+<a class="zoom" href="{{ page.images }}/{{ include.src }}"><img src="{{ page.images }}/{{ include.src }}" alt="{{ include.alt | escape }}"{% if include.w %} width="{{ include.w }}" height="{{ include.h }}"{% endif %} loading="lazy" decoding="async"></a>
+{% if include.caption %}<figcaption>{{ include.caption }}</figcaption>{% endif %}
+</figure>

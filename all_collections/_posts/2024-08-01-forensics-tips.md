@@ -1,65 +1,103 @@
 ---
-layout: post
-title: Forensics Tips & Tools
-date: 2024-08-01 
-thumbnail: /assets/images/2024-08-01-forensics-tips/thumb.jpeg
-categories: [CTF]
+title: Forensics tools and techniques for CTFs
+description: A quick reference for common forensics challenges, covering PDFs, Office files, broken headers, audio, packet captures and password hashes.
+date: 2024-08-01
+last_modified_at: 2026-12-26
+categories: [Digital Forensics]
+image: /assets/images/2024-08-01-forensics-tips/thumb.jpeg
 ---
 
-#### Audio Steganography
-Audio steganography is a technique used to hide information within audio files. A common tool for this is stegolsb and wavsteg.
+This is the reference I keep open during forensics challenges. It is grouped by the kind of file you've been given.
 
-Command Example:
+## Start with any file
+
+Never trust the extension. Check what the file really is, what metadata it carries and whether anything is embedded in it.
+
 ```bash
-stegolsb wavsteg -r -i noise.wav -o file.txt -b 200
-```
-#### PDF Analysis Tools
-PDF files can contain hidden data, malicious macros, or embedded objects. Here are some essential tools for analyzing PDFs:
-
-- **qpdf:** Manipulate and inspect PDF files.
-- **PDFStreamDumper:** Analyzes PDF streams for hidden content.
-- **pdfinfo:** Provides metadata about the PDF.
-- **pdfcrack:** A password cracker for PDF files.
-- **pdfimages:** Extracts images from a PDF file.
-- **pdfdetach:** Extracts embedded files from PDFs.
-- **pdf-parser.py -v:** Parses and inspects PDFs.
-- **pdftotext:** Converts PDF files to plain text.
-- **peepdf:** Analyzes PDF objects (-if object for inspection).
-- **pdfid:** Detects JavaScript and embedded files in PDFs.
-- **file:** Identifies file types using magic numbers.
-
-#### File Header Analysis
-File headers are crucial in identifying and analyzing file types. Use the following tips to inspect headers:
-
-- **Hex Editors:** Tools like HXD (for Windows) can inspect file headers.
-- **Corrupt Files:** Compare the header of a corrupt file to a non-corrupt file using a hex editor.
-- **Bitmap Width/Height:** Use exiftool to identify the image dimensions. Then, use Python's hex() function to convert decimal to hex (consider endianness).
-
-#### Network Traffic Analysis
-**Common Plaintext Protocols:**
-- HTTP: Credentials or cookies are transmitted in plaintext over HTTP.
-- Telnet: A legacy protocol that transmits data (including credentials) unencrypted
-
-#### Microsoft Office Files & Macros
-Microsoft Office files like PowerPoint (PPT), Excel, and Word are often compressed archives and can contain malicious macros.
-
-- **Macros in Malware:** Often used in malware delivery through Office documents.
-- **oletools:** A set of Python tools for analyzing OLE (Object Linking and Embedding) files.
-    - **olevba:** Extracts VBA macros from Office documents.
-```bash
-olevba -c /path/to/Document  # Extract macros
+file challenge.bin              # identify by magic number
+exiftool challenge.bin          # metadata
+strings -n 8 challenge.bin      # readable text
+binwalk challenge.bin           # embedded files
+xxd challenge.bin | head        # raw header bytes
 ```
 
-#### Password Hashes in Linux
-Linux typically stores passwords in encrypted, one-way hash formats. Some common formats include:
+## Broken file headers
 
-- **$1$: MD5**
-- **$2a$: Blowfish**
-- **$5$: SHA-256**
-- **$6$: SHA-512**
+If a file won't open, compare its header with a working file of the same type in a hex editor such as HxD.
 
-#### File Format Notes
-- **Packet Tracer Files (.pkz):** These are Cisco Packet Tracer extensions and can be opened using tools like 7-zip as they are considered archives.
-- **Microsoft Office Files (PPT, Excel):** Often ZIP archives and can be analyzed similarly.
+Some challenges change an image's dimensions to hide part of the picture. These are the fields to check:
 
-To be continued...
+| Format | Width offset | Height offset | Byte order |
+|---|---|---|---|
+| BMP | `0x12` | `0x16` | Little-endian, 4 bytes each |
+| PNG | `0x10` | `0x14` | Big-endian, 4 bytes each |
+
+`exiftool` reports the current dimensions in decimal, and Python's `hex()` converts them to the value to search for. After editing a PNG, recalculate the CRC of its `IHDR` chunk, because strict viewers reject a mismatch.
+
+## PDF files
+
+PDFs can carry JavaScript, attachments and hidden streams. I start with `pdfid` to see what is worth a closer look.
+
+| Tool | Use |
+|---|---|
+| `pdfid` | Count risky keywords such as `/JavaScript` and `/EmbeddedFile` |
+| `pdf-parser.py` | Inspect individual objects and streams |
+| `peepdf` | Explore objects interactively |
+| `qpdf` | Decompress and restructure a file so it is readable |
+| `pdfinfo` | Read metadata |
+| `pdftotext` | Extract the text |
+| `pdfimages` | Extract the images |
+| `pdfdetach` | Extract attached files |
+| `pdfcrack` | Recover a password |
+| PDFStreamDumper | Examine streams in a Windows GUI |
+
+## Office documents and macros
+
+Modern Office files (`.docx`, `.xlsx`, `.pptx`) are ZIP archives, so you can unzip them and read the XML. Older formats (`.doc`, `.xls`, `.ppt`) are OLE containers and need different tools.
+
+[oletools](https://github.com/decalage2/oletools) handles both. Its `olevba` command extracts VBA macros:
+
+```bash
+olevba document.docm       # extract macros and flag suspicious calls
+olevba -c document.docm    # show the source code only
+```
+
+Cisco Packet Tracer `.pkz` files are also archives, and 7-Zip can open them.
+
+## Audio steganography
+
+First open the file in Audacity or Sonic Visualiser and look at the spectrogram. If nothing shows there, try least-significant-bit extraction with `stegolsb`:
+
+```bash
+stegolsb wavsteg -r -i noise.wav -o output.txt -b 200
+```
+
+`-r` recovers data, and `-b` sets how many bytes to read. If the output is garbage, change the number of bits per sample with `-n`.
+
+## Packet captures
+
+HTTP, FTP and Telnet send credentials in plaintext, so check them first.
+
+```bash
+# List HTTP requests
+tshark -r capture.pcap -Y http.request -T fields -e ip.src -e http.host -e http.request.uri
+
+# Save every file transferred over HTTP
+tshark -r capture.pcap -q --export-objects http,./exported
+```
+
+In Wireshark, **Statistics > Protocol Hierarchy** shows what the capture contains, and **Follow > TCP Stream** rebuilds a conversation.
+
+## Linux password hashes
+
+Entries in `/etc/shadow` are one-way hashes. The prefix identifies the algorithm:
+
+| Prefix | Algorithm | Hashcat mode |
+|---|---|---|
+| `$1$` | MD5-crypt | 500 |
+| `$2a$`, `$2b$`, `$2y$` | bcrypt | 3200 |
+| `$5$` | SHA-256-crypt | 7400 |
+| `$6$` | SHA-512-crypt | 1800 |
+| `$y$` | yescrypt | Use John the Ripper with `--format=crypt` |
+
+Yescrypt is the default on current Debian, Ubuntu and Kali releases.

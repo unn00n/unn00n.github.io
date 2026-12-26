@@ -1,185 +1,99 @@
 ---
-layout: post
-title: Launch an Apache Webpage and Capture HTTP Traffic in Wireshark
-date: 2024-08-10 
-thumbnail: /assets/images/2024-08-10-setup-apache-server/thumb1.jpeg
-categories: [Apache, Server, Setup, Issues]
+title: Capturing HTTP traffic to a local Apache server with Wireshark
+description: Host a page on a Kali VM, request it from other devices and read the HTTP exchange, including what to do when Wireshark sees nothing.
+date: 2024-08-10
+last_modified_at: 2026-12-26
+categories: [Network Security]
+image: /assets/images/2024-08-10-setup-apache-server/thumb1.jpeg
+images: /assets/images/2024-08-10-setup-apache-server
 ---
-#### Introduction
-In this tutorial, we will cover the process of setting up a simple 'Hello World' website using
-Apache and then analyze the HTTP request using Wireshark.
 
-#### 1. Setting Up Apache Web Server on Ubuntu
+This lab puts a one-page website on an Apache server and captures the requests to it. The goal is to see exactly what HTTP exposes on the wire. The server is a Kali Linux VM in VirtualBox, and Wireshark runs on the Windows host.
 
-Before we get started, we should make sure to update the package list by `sudo apt update`
+## Set up Apache
 
-##### 1.1 Installing Apache:
+Install Apache and start the service:
 
 ```bash
+sudo apt update
 sudo apt install apache2
-```
-
-##### 1.2 Starting Apache service:
-
-```bash
 sudo systemctl start apache2
-```
-
-After installation, the Apache service should start automatically. We can check its status with:
-
-```bash
 sudo systemctl status apache2
 ```
 
-![Untitled](/assets/images/2024-08-10-setup-apache-server/0.png)
+{% include figure.html src="7.png" alt="Output of systemctl status apache2 showing the service as active and running" caption="Apache is running. On Kali the service is disabled at boot by default, so it has to be started by hand." w="940" h="381" %}
 
-and to stop and restart the service:
-
-```bash
-sudo systemctl stop apache2
-sudo systemctl restart apache2
-```
-
-##### **1.3 Hosting a 'Hello World' Webpage**
-
-A simple "Hello World" webpage was created and saved as `index.html` in the Apache web server’s default directory:
+Replace the default page with something easy to recognise in a capture:
 
 ```bash
-sudo mousepad /var/www/html/index.html
+sudo nano /var/www/html/index.html
 ```
-
-The content of the `index.html` file was as follows:
-
-```html
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml">
-  <head>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-    <title>Apache2 Ubuntu Default Page: It works</title>
-    <style type="text/css" media="screen">
-  * {
-    margin: 0px 0px 0px 0px;
-    padding: 0px 0px 0px 0px;
-  }
-...
-```
-
-I edited it to be like:
 
 ```html
 <html>
 <head>
-<title>Hello World</title>
+    <title>Hello World</title>
 </head>
 <body>
-<h1>Hello World</h1>
+    <h1>Hello World</h1>
 </body>
 </html>
 ```
 
-The web server was verified to be running correctly by accessing the webpage locally on the Kali Linux machine via `http://localhost/`.
+Open `http://localhost/` on the VM to confirm it works.
 
-![Screenshot 1](/assets/images/2024-08-10-setup-apache-server/1.png)
+{% include figure.html src="1.png" alt="Firefox on the Kali VM showing the Hello World page at localhost" w="1918" h="1012" %}
 
-#### **2. Accessing the Website from Windows Host Machine**
+## Reach it from the host
 
-##### **2.1 Network Configuration**
+I set the VM's network adapter to **Bridged Adapter** in VirtualBox. This gives the VM its own address on the local network. `ip a` showed it as `192.168.1.10`.
 
-- The Kali Linux VM was configured to use a Bridged Adapter in VirtualBox, allowing it to be on the same network as the Windows host machine. This ensured that the VM had its own IP address that could be accessed from the host.
+The page then loads from Windows at `http://192.168.1.10/`, and `curl` returns the same HTML:
 
-##### **2.2 Finding the IP Address**
+{% include figure.html src="0.png" alt="Windows Command Prompt running curl against 192.168.1.10 and receiving the Hello World HTML" caption="The server is reachable from the Windows host." w="1417" h="235" %}
 
-- The IP address of the Kali Linux VM was obtained using the command:
-    
-    ```bash
-    ip a
-    ```
-    
-- The IP address was identified as `192.168.1.10`.
+## When Wireshark shows no traffic
 
-##### **2.3 Accessing the Webpage**
+The page loaded, but Wireshark on the host captured no HTTP packets. I ruled out the usual causes first:
 
-- On the Windows host machine, the `Hello World` webpage was accessed using a web browser by navigating to `http://192.168.1.10/`.
-    
-    ![Screenshot 2024-08-10 152626.png](/assets/images/2024-08-10-setup-apache-server/2.png)
-    
+- Cleared the browser cache, so the page was fetched again and not served locally.
+- Confirmed the address used `http://` and was not redirected to `https://`.
+- Sent the request with `curl -v`, which has no cache.
 
-#### **3. Analyzing HTTP Protocol on Windows**
+None of these helped. Requests from an Android phone on the same Wi-Fi network did appear, which showed that the server and the capture filter were both fine. The problem was limited to traffic between the host and its own VM. A likely explanation is that VirtualBox's bridge driver passes that traffic along without it reaching the point where Wireshark listens.
 
-##### **3.1 Initial Wireshark Setup**
+### The fix
 
-- Wireshark was installed on the Windows host machine to capture and analyze the HTTP traffic.
-- The network interface connected to the same network as the Kali Linux VM was selected for capturing.
+1. In VirtualBox, change the VM's adapter from **Bridged Adapter** to **Host-Only Adapter**.
+2. Run `ip a` again. The address changed to `192.168.56.101`.
+3. In Wireshark, capture on the VirtualBox host-only interface. On my machine it was listed as **Ethernet**.
 
-##### **3.2 Troubleshooting HTTP Traffic Capture**
+{% include figure.html src="4.png" alt="Wireshark capturing on the Ethernet interface, with GET requests from 192.168.56.1 to 192.168.56.101 and 200 OK responses" caption="Host-to-VM traffic appears once Wireshark listens on the host-only interface." w="1743" h="745" %}
 
-- **Issue Encountered:** Initially, no HTTP traffic was captured when accessing the webpage from the Windows browser.
-- **Steps Taken:**
-    - Cleared the browser cache on Windows to force the browser to reload the page from the server.
-    - Ensured that the browser was explicitly using `http://` and not redirecting to `https://`.
-    - Attempted to generate traffic using the `curl` command in Command Prompt:
-        
-        ```bash
-        curl -v http://192.168.1.10/
-        ```
-        
-        ![Untitled](/assets/images/2024-08-10-setup-apache-server/3.png)
-        
-        Despite these efforts, Wireshark still did not capture HTTP traffic from the Windows host.
-        
+## Read the requests
 
-##### **3.3 Successful Capture Using an Android Device**
+Apply the display filter `http` to hide everything else.
 
-- **Alternative Approach:** HTTP traffic was successfully captured when accessing the webpage from an Android device connected to the same network as the Windows host and the Kali Linux VM.
-- The HTTP GET requests and responses were visible in Wireshark, confirming that the web server and network configuration were functioning correctly.
+{% include figure.html src="5.png" alt="Wireshark filtered to HTTP, listing requests from 192.168.1.2 to 192.168.1.10" caption="Requests from the Android phone, captured on Wi-Fi. The 404 is the browser asking for a favicon." w="1918" h="435" %}
 
-##### 3.4 Final Resolution: Configuring the network settings
+Each request names the method, path, host and browser. Comparing the two devices shows how much the `User-Agent` header reveals.
 
-- Another way is to configure the network settings in VirtualBox from Bridged Adapter to use a **Host-Only Adapter** and selecting the corresponding Ethernet interface in Wireshark.
-- The IP address was identified as `192.168.56.101` .
-- Ensuring that the correct network interface (**Ethernet**) was selected in Wireshark.
-- Once the correct Ethernet interface was selected in Wireshark, HTTP traffic generated from the Windows host was successfully captured.
-    
-    ![Ethernet interface](/assets/images/2024-08-10-setup-apache-server/4.png)
-    
-    Ethernet interface
-    
+{% include figure.html src="6.png" alt="Packet details of a GET request with an Android 8.1.0 Firefox user agent" caption="The request from the phone identifies Android 8.1.0 and Firefox 125." w="2000" h="452" %}
 
-##### **3.5 Analysis of Captured HTTP Traffic**
+{% include figure.html src="8.png" alt="Packet details of a GET request with a Windows NT 10.0 Firefox user agent" caption="The request from the host identifies Windows and Firefox 110." w="2000" h="479" %}
 
-- **Captured Traffic:**
-    - The HTTP GET request to `index.html` was observed, showing the request method, path, HTTP version, and headers such as `Host` and `User-Agent`.
-    - The HTTP 200 OK response was also observed, containing headers like `Content-Type` and the body of the HTML page.
+## Read the responses
 
-#### 4. Wireshark HTTP Traffic Capture
+{% include figure.html src="9.png" alt="Packet details of a 200 OK response with server headers and the page's HTML" caption="The response, with the full page readable at the bottom." w="1745" h="887" %}
 
-![*Screenshot of Wireshark capturing HTTP traffic*](/assets/images/2024-08-10-setup-apache-server/5.png)
+Two things stand out from a security point of view:
 
-*Screenshot of Wireshark capturing HTTP traffic*
+- **The content is fully readable.** Anyone on the path can see the page and anything submitted to it. This is why logins need HTTPS.
+- **The server describes itself.** `Server: Apache/2.4.62 (Debian)` gives an attacker an exact version to look up. Setting `ServerTokens Prod` in Apache's configuration reduces it to `Apache`.
 
-##### 4.1 Android user agent:
+I use this same server in [Three Snort rules, tested]({{ site.baseurl }}{% post_url 2024-08-22-snort-rules %}) to detect a login form sent in plaintext.
 
-![*Screenshot of HTTP GET request packet*](/assets/images/2024-08-10-setup-apache-server/6.png)
+## References
 
-*Screenshot of HTTP GET request packet*
-
-![*Screenshot of HTTP response packet*](/assets/images/2024-08-10-setup-apache-server/7.png)
-
-*Screenshot of HTTP response packet*
-
-##### 4.2 Windows user agent:
-
-![*Screenshot of HTTP GET request packet*](/assets/images/2024-08-10-setup-apache-server/8.png)
-
-*Screenshot of HTTP GET request packet*
-
-![*Screenshot of HTTP response packet*](/assets/images/2024-08-10-setup-apache-server/9.png)
-
-*Screenshot of HTTP response packet*
-
-#### Resources
-[how-to-install-apache2](https://ubuntu.com/server/docs/how-to-install-apache2)
-
-[how-to-install-the-apache-web-server-on-ubuntu-20-04](https://www.digitalocean.com/community/tutorials/how-to-install-the-apache-web-server-on-ubuntu-20-04)
-
-**6.2. Introduction to Networking Modes:** [https://www.virtualbox.org/manual/ch06.html](https://www.virtualbox.org/manual/ch06.html)
+- [Install Apache2](https://ubuntu.com/server/docs/how-to/web-services/install-apache2/), Ubuntu Server documentation
+- [Virtual networking](https://www.virtualbox.org/manual/ch06.html), VirtualBox manual
